@@ -1,0 +1,27 @@
+# Modèle utilisé à chaque étape. Surchargeable par variable d'environnement
+# PODCAST_MODEL_<ETAPE> (ex. PODCAST_MODEL_SCRIPT=gemini-3.8-flash).
+# Choix par défaut : Flash pour l'écriture (qualité), Flash-Lite ailleurs (coût).
+
+[steps]
+plan = "gemini-3.5-flash-lite"
+research = "gemini-3.5-flash-lite"
+dossier = "gemini-3.5-flash-lite"
+script = "gemini-3.8-flash"
+verify = "gemini-3.5-flash-lite"
+tts = "gemini-3.8-flash-lite-tts"
+
+# Niveau de réflexion par étape (minimal, low, medium, high). La réflexion est facturée
+# comme de la sortie : on reste bas pour maîtriser le coût.
+[thinking]
+plan = "low"
+research = "low"
+dossier = "low"
+script = "medium"
+verify = "low"
+
+[tts]
+# Limite de mots par appel TTS (une requête renvoie au plus ~10 min d'audio).
+max_words_per_call = 550
+# Jetons audio par seconde (sert à l'estimation en mode --mock).
+audio_tokens_per_second = 25
+sample_rate = 24000

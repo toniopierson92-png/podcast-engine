@@ -1,0 +1,128 @@
+"""Interface en ligne de commande : generate, revoice, voices."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+from pathlib import Path
+
+from podcast_engine.characters import (
+    CharacterError,
+    apply_revoice,
+    load_characters_file,
+    resolve_characters,
+    voice_catalog,
+)
+from podcast_engine.config import Settings, redact
+from podcast_engine.models import DURATIONS, FORMATS, LEVELS, Character, EpisodeParams
+from podcast_engine.pipeline.planner import SubjectRefused
+from podcast_engine.pipeline.voice import SceneSynthesisError
+from podcast_engine.progress import Progress
+
+
+def _parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="python -m podcast_engine",
+                                description="Moteur de génération de podcasts IA (phase 1).")
+    sub = p.add_subparsers(dest="command", required=True)
+
+    g = sub.add_parser("generate", help="générer un épisode complet")
+    g.add_argument("--subject", required=True, help="sujet de l'épisode (texte libre)")
+    g.add_argument("--duration", type=int, choices=DURATIONS, default=5, help="durée en minutes")
+    g.add_argument("--level", choices=LEVELS, default="debutant")
+    g.add_argument("--format", choices=FORMATS, default="duo_complice")
+    g.add_argument("--characters", type=Path, help="fichier JSON de personnages personnalisés")
+    g.add_argument("--mock", action="store_true", help="tout le pipeline sans appel API (faux audio)")
+    g.add_argument("--no-cache", action="store_true", help="ignorer le cache (dossier et script)")
+    g.add_argument("--quiet", action="store_true")
+
+    r = sub.add_parser("revoice", help="regénérer l'audio d'un épisode avec d'autres voix")
+    r.add_argument("episode_dir", type=Path)
+    r.add_argument("--characters", type=Path, required=True,
+                   help="fichier JSON : name + voice/tone/pace à changer")
+    r.add_argument("--mock", action="store_true")
+    r.add_argument("--quiet", action="store_true")
+
+    v = sub.add_parser("voices", help="lister les voix disponibles")
+    v.add_argument("--json", action="store_true")
+    return p
+
+
+def cmd_voices(args) -> int:
+    voices = list(voice_catalog().values())
+    if args.json:
+        print(json.dumps(voices, ensure_ascii=False, indent=2))
+        return 0
+    print(f"{len(voices)} voix prédéfinies Gemini TTS (le timbre est indicatif) :\n")
+    for v in voices:
+        print(f"  {v['name']:<15} {v['style']:<14} {v['timbre']}")
+    return 0
+
+
+def cmd_generate(args, settings: Settings) -> int:
+    from podcast_engine.pipeline.orchestrator import generate
+    from podcast_engine.providers.factory import build_providers
+
+    overrides = load_characters_file(args.characters) if args.characters else None
+    characters = resolve_characters(args.format, overrides)
+    params = EpisodeParams(subject=args.subject.strip(), duration_min=args.duration, level=args.level,
+                           format=args.format, characters=characters)
+    progress = Progress(quiet=args.quiet)
+    progress.step(f"Épisode « {params.subject} » : {params.duration_min} min, {params.level}, "
+                  f"{params.format}" + (" (mode mock)" if args.mock else ""))
+    progress.info("personnages : " + ", ".join(f"{c.name} ({c.role}, {c.voice})" for c in characters))
+    providers = build_providers(settings, mock=args.mock)
+    out = generate(params, providers, settings, progress, use_cache=not args.no_cache)
+    print(out)
+    return 0
+
+
+def cmd_revoice(args, settings: Settings) -> int:
+    from podcast_engine.pipeline.orchestrator import revoice
+    from podcast_engine.providers.factory import build_providers
+
+    ep = args.episode_dir
+    if not (ep / "script.json").exists():
+        raise CharacterError(f"{ep} ne contient pas de script.json : est-ce bien un dossier d'épisode ?")
+    params = json.loads((ep / "params.json").read_text(encoding="utf-8"))
+    current = [Character.from_dict(c) for c in params["characters"]]
+    characters = apply_revoice(current, load_characters_file(args.characters))
+    progress = Progress(quiet=args.quiet)
+    providers = build_providers(settings, mock=args.mock)
+    out = revoice(ep, characters, providers, settings, progress)
+    print(out)
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _parser().parse_args(argv)
+    logging.basicConfig(level=logging.WARNING, format="%(levelname)s %(name)s : %(message)s")
+    settings = Settings.from_env()
+    try:
+        if args.command == "voices":
+            return cmd_voices(args)
+        if args.command == "generate":
+            return cmd_generate(args, settings)
+        if args.command == "revoice":
+            return cmd_revoice(args, settings)
+    except SubjectRefused as exc:
+        print(f"Sujet refusé : {exc}", file=sys.stderr)
+        return 3
+    except CharacterError as exc:
+        print(f"Erreur de personnages : {exc}", file=sys.stderr)
+        return 2
+    except SceneSynthesisError as exc:
+        print("La synthèse vocale a échoué pour : " + ", ".join(exc.failed) + ".\n"
+              "Les scènes réussies sont en cache : relancez la même commande pour ne régénérer "
+              "que celles-ci.", file=sys.stderr)
+        for sid, err in exc.failed.items():
+            print(f"  {sid} : {redact(err, settings)}", file=sys.stderr)
+        return 4
+    except KeyboardInterrupt:
+        print("Interrompu.", file=sys.stderr)
+        return 130
+    except Exception as exc:  # noqa: BLE001
+        print(f"Erreur : {redact(str(exc), settings)}", file=sys.stderr)
+        return 1
+    return 0

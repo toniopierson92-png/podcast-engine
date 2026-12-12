@@ -1,0 +1,43 @@
+# Préréglages de format. Chaque préréglage donne des personnages par défaut
+# (voix contrastées, tons assortis) et quelques consignes d'écriture.
+# role : presentateur, expert, sceptique, temoin, debutant_curieux, chroniqueur
+# tone : serieux, complice, humoristique, chaleureux, neutre, passionne
+# pace : pose, normal, dynamique
+
+[duo_complice]
+label = "Duo complice"
+writing = "Conversation détendue entre deux complices qui se taquinent gentiment et s'émerveillent ensemble."
+trio_scene = false
+characters = [
+  { name = "Camille", role = "presentateur", voice = "Kore", tone = "complice", pace = "dynamique" },
+  { name = "Hugo", role = "expert", voice = "Puck", tone = "humoristique", pace = "normal" },
+]
+
+[interview_expert]
+label = "Interview d'expert"
+writing = "Interview structurée : le présentateur guide, l'expert explique avec précision et nuance."
+trio_scene = false
+characters = [
+  { name = "Claire", role = "presentateur", voice = "Sulafat", tone = "chaleureux", pace = "normal" },
+  { name = "Marc", role = "expert", voice = "Charon", tone = "serieux", pace = "pose" },
+]
+
+[debat]
+label = "Débat"
+writing = "Débat argumenté et courtois : deux points de vue s'opposent, le présentateur arbitre et relance."
+trio_scene = true
+characters = [
+  { name = "Léa", role = "presentateur", voice = "Erinome", tone = "neutre", pace = "normal" },
+  { name = "Thomas", role = "expert", voice = "Iapetus", tone = "passionne", pace = "dynamique" },
+  { name = "Nadia", role = "sceptique", voice = "Gacrux", tone = "serieux", pace = "pose" },
+]
+
+[table_ronde]
+label = "Table ronde"
+writing = "Table ronde conviviale : chacun apporte son angle, le présentateur fait circuler la parole."
+trio_scene = true
+characters = [
+  { name = "Julie", role = "presentateur", voice = "Aoede", tone = "chaleureux", pace = "normal" },
+  { name = "Paul", role = "expert", voice = "Sadaltager", tone = "serieux", pace = "pose" },
+  { name = "Inès", role = "debutant_curieux", voice = "Leda", tone = "complice", pace = "dynamique" },
+]

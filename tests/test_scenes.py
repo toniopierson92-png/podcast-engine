@@ -1,0 +1,88 @@
+"""Découpage en scènes : jamais plus de 2 voix par appel TTS."""
+
+import pytest
+
+from podcast_engine.characters import resolve_characters
+from podcast_engine.models import DURATIONS, FORMATS, Line, Scene, Script
+from podcast_engine.pipeline.script import enforce_voice_limits, merge_with_skeleton, plan_scenes
+from podcast_engine.pipeline.voice import director_notes, plan_tts_calls
+from podcast_engine.providers.mock import MockTTS
+from podcast_engine.providers.base import TTSTurn
+
+
+@pytest.mark.parametrize("fmt", FORMATS)
+@pytest.mark.parametrize("duration", DURATIONS)
+def test_skeleton_respects_two_voices(fmt, duration):
+    chars = resolve_characters(fmt)
+    scenes = plan_scenes(chars, duration, 150, trio_scene=fmt in ("debat", "table_ronde"))
+    presenter = chars[0].name
+    assert scenes[0].kind == "intro" and scenes[0].speakers == [presenter]
+    assert scenes[-1].kind == "conclusion" and scenes[-1].speakers == [presenter]
+    for s in scenes:
+        if s.tts_mode == "dialogue":
+            assert len(s.speakers) <= 2
+            assert presenter in s.speakers
+        else:
+            assert s.kind == "trio"
+    # Tous les intervenants ont la parole.
+    assert {n for s in scenes for n in s.speakers} == {c.name for c in chars}
+    assert abs(sum(s.target_words for s in scenes) - duration * 150) <= len(scenes)
+
+
+def test_trio_only_when_three_characters_and_long_enough():
+    chars = resolve_characters("debat")
+    assert not any(s.kind == "trio" for s in plan_scenes(chars, 5, 150, True))
+    assert any(s.kind == "trio" for s in plan_scenes(chars, 20, 150, True))
+    duo = resolve_characters("duo_complice")
+    assert not any(s.kind == "trio" for s in plan_scenes(duo, 20, 150, True))
+
+
+def test_enforce_converts_three_voice_scene():
+    script = Script("t", [Scene("s02", "dialogue", ["A", "B"], 100, [
+        Line("A", "un"), Line("B", "deux"), Line("C", "trois"), Line("X", "inconnu")])])
+    warnings = enforce_voice_limits(script, ["A", "B", "C"])
+    assert script.scenes[0].tts_mode == "line_by_line"
+    assert all(l.speaker != "X" for l in script.scenes[0].lines)
+    assert len(warnings) == 2
+
+
+def test_merge_with_skeleton_matches_by_position_when_ids_differ():
+    skeleton = [Scene("s01", "intro", ["A"], 10), Scene("s02", "dialogue", ["A", "B"], 10)]
+    data = {"title": "T", "scenes": [{"id": "x", "lines": [{"speaker": "A", "text": "Bonjour"}]},
+                                     {"id": "y", "lines": [{"speaker": "B", "text": "Salut"}]}]}
+    script = merge_with_skeleton(data, skeleton, ["A", "B"])
+    assert [s.id for s in script.scenes] == ["s01", "s02"]
+    assert script.scenes[1].lines[0].speaker == "B"
+
+
+def _scene(n_lines, speakers, mode="dialogue", words_per_line=20):
+    text = " ".join(["mot"] * words_per_line)
+    lines = [Line(speakers[i % len(speakers)], text) for i in range(n_lines)]
+    return Scene("s01", "dialogue", speakers, 0, lines, tts_mode=mode)
+
+
+def test_tts_calls_never_exceed_two_voices_or_word_limit():
+    chars = resolve_characters("table_ronde")
+    styles = director_notes(chars)
+    names = [c.name for c in chars]
+    # Scène à 3 voix forcée en mode dialogue : le découpage doit quand même couper.
+    scene = _scene(30, names, mode="dialogue")
+    calls = plan_tts_calls(scene, styles, max_words=100)
+    for call in calls:
+        assert len({t.speaker for t in call.turns}) <= 2
+        assert sum(len(t.text.split()) for t in call.turns) <= 100
+    assert sum(len(c.turns) for c in calls) == 30
+
+
+def test_line_by_line_gives_single_voice_calls():
+    chars = resolve_characters("debat")
+    scene = _scene(6, [c.name for c in chars], mode="line_by_line")
+    calls = plan_tts_calls(scene, director_notes(chars), 550)
+    assert len(calls) == 6 and all(len(c.turns) == 1 for c in calls)
+
+
+def test_mock_tts_rejects_three_voices():
+    tts = MockTTS()
+    turns = [TTSTurn("A", "un"), TTSTurn("B", "deux"), TTSTurn("C", "trois")]
+    with pytest.raises(ValueError):
+        tts.synthesize(turns, {"A": "Kore", "B": "Puck", "C": "Charon"}, "mock")

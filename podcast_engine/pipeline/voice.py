@@ -1,0 +1,155 @@
+"""Étape 6 : synthèse vocale scène par scène (2 voix max par appel), avec cache et reprise."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+
+from podcast_engine.audio import read_wav, silence, write_wav
+from podcast_engine.models import Character, Scene, Script
+from podcast_engine.providers.base import TTSProvider, TTSTurn
+from podcast_engine.text_utils import count_words, strip_tags, tags_to_tts
+
+TONE_STYLE = {
+    "serieux": "serious and composed",
+    "complice": "playful and warm, with a knowing smile",
+    "humoristique": "witty and amused, light-hearted",
+    "chaleureux": "warm and welcoming",
+    "neutre": "neutral and clear",
+    "passionne": "passionate and energetic",
+}
+PACE_STYLE = {
+    "pose": "speaking slowly and calmly",
+    "normal": "at a natural conversational pace",
+    "dynamique": "with a lively, brisk pace",
+}
+ROLE_STYLE = {
+    "presentateur": "podcast host",
+    "expert": "knowledgeable guest expert",
+    "sceptique": "skeptical guest",
+    "temoin": "guest sharing a personal story",
+    "debutant_curieux": "curious newcomer",
+    "chroniqueur": "columnist",
+}
+SCENE_GAP_S = 0.8
+CHUNK_GAP_S = 0.25
+
+
+def style_for(character: Character) -> str:
+    """Consigne de style (« note du réalisateur ») d'un personnage, identique pour toutes les scènes."""
+    role = ROLE_STYLE.get(character.role, "podcast guest")
+    tone = TONE_STYLE.get(character.tone, character.tone)
+    pace = PACE_STYLE.get(character.pace, character.pace)
+    return f"French {role}, {tone}, {pace}"
+
+
+def director_notes(characters: list[Character]) -> dict[str, str]:
+    return {c.name: style_for(c) for c in characters}
+
+
+@dataclass
+class TTSCall:
+    scene_id: str
+    turns: list[TTSTurn]
+
+
+def plan_tts_calls(scene: Scene, styles: dict[str, str], max_words: int) -> list[TTSCall]:
+    """Découpe une scène en appels TTS : jamais plus de 2 voix, jamais plus de `max_words` mots."""
+    turns = [TTSTurn(speaker=l.speaker, text=tags_to_tts(l.text), style=styles.get(l.speaker, ""))
+             for l in scene.lines if strip_tags(l.text)]
+    if scene.tts_mode == "line_by_line":
+        return [TTSCall(scene.id, [t]) for t in turns]
+    calls: list[TTSCall] = []
+    current: list[TTSTurn] = []
+    words = 0
+    for t in turns:
+        w = count_words(t.text)
+        speakers = {x.speaker for x in current} | {t.speaker}
+        if current and (words + w > max_words or len(speakers) > 2):
+            calls.append(TTSCall(scene.id, current))
+            current, words = [], 0
+        current.append(t)
+        words += w
+    if current:
+        calls.append(TTSCall(scene.id, current))
+    return calls
+
+
+def _signature(call: TTSCall, voices: dict[str, str], model: str) -> str:
+    payload = {"model": model, "voices": {t.speaker: voices[t.speaker] for t in call.turns},
+               "turns": [(t.speaker, t.text, t.style) for t in call.turns]}
+    return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:32]
+
+
+class SceneSynthesisError(Exception):
+    def __init__(self, failed: dict[str, str]):
+        self.failed = failed
+        super().__init__("Scènes en échec : " + ", ".join(failed))
+
+
+def synthesize_script(tts: TTSProvider, script: Script, characters: list[Character], *, model: str,
+                      max_words: int, sample_rate: int, cache_dir: Path, scenes_dir: Path, tracker,
+                      progress, max_workers: int = 3) -> list[Path]:
+    """Génère un WAV par scène. Les morceaux déjà générés (cache) ne sont pas refaits :
+    si une scène échoue, relancer la commande ne régénère qu'elle."""
+    voices = {c.name: c.voice for c in characters}
+    styles = director_notes(characters)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    scenes_dir.mkdir(parents=True, exist_ok=True)
+
+    def run_call(call: TTSCall) -> tuple[bytes, int]:
+        sig = _signature(call, voices, model)
+        cached = cache_dir / f"{sig}.wav"
+        if cached.exists():
+            return read_wav(cached)
+        if len({t.speaker for t in call.turns}) > tts.max_speakers_per_call:
+            raise ValueError("plus de 2 voix dans un appel TTS")
+        res = tts.synthesize(call.turns, voices, model)
+        tracker.add("tts", model, res.usage)
+        write_wav(cached, res.pcm, res.sample_rate)
+        return res.pcm, res.sample_rate
+
+    def run_scene(scene: Scene) -> Path:
+        calls = plan_tts_calls(scene, styles, max_words)
+        pcm = b""
+        for i, call in enumerate(calls):
+            chunk, rate = run_call(call)
+            if rate != sample_rate:
+                raise RuntimeError(f"fréquence inattendue ({rate} Hz)")
+            if i:
+                pcm += silence(CHUNK_GAP_S, sample_rate)
+            pcm += chunk
+        out = scenes_dir / f"{scene.id}.wav"
+        write_wav(out, pcm, sample_rate)
+        progress.info(f"voix : scène {scene.id} ({scene.kind}, {len(calls)} appel(s)) prête")
+        return out
+
+    scenes = [s for s in script.scenes if s.lines]
+    failed: dict[str, str] = {}
+    results: dict[str, Path] = {}
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        futures = {s.id: pool.submit(run_scene, s) for s in scenes}
+        for sid, fut in futures.items():
+            try:
+                results[sid] = fut.result()
+            except Exception as exc:  # noqa: BLE001
+                failed[sid] = f"{type(exc).__name__}: {exc}"
+                progress.warn(f"voix : scène {sid} en échec ({type(exc).__name__})")
+    if failed:
+        raise SceneSynthesisError(failed)
+    return [results[s.id] for s in scenes]
+
+
+def join_scenes(paths: list[Path], out: Path, sample_rate: int) -> None:
+    pcm = b""
+    for i, p in enumerate(paths):
+        data, rate = read_wav(p)
+        if rate != sample_rate:
+            raise RuntimeError(f"{p.name} : fréquence inattendue ({rate} Hz)")
+        if i:
+            pcm += silence(SCENE_GAP_S, sample_rate)
+        pcm += data
+    write_wav(out, pcm, sample_rate)

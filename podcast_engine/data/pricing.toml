@@ -1,0 +1,54 @@
+# Prix de l'API Gemini, en dollars US par million de jetons (palier payant, tarif standard).
+# Source : https://ai.google.dev/gemini-api/docs/pricing (vérifié le 2026-12-12).
+# Chaque modèle a une liste de périodes : la période applicable est choisie selon la date.
+# Pour mettre à jour un prix, il suffit de modifier ce fichier.
+
+[meta]
+currency = "USD"
+checked_on = "2026-12-12"
+source = "https://ai.google.dev/gemini-api/docs/pricing"
+
+[search]
+# Recherche Google intégrée (modèles Gemini 3+) : facturée par requête lancée par le modèle.
+free_requests_per_month = 5000
+price_per_1000 = 14.0
+daily_cap = 1500
+# Si true, le rapport compte les recherches à 0 $ (quota gratuit). Par prudence : false.
+assume_free_quota = false
+
+[models."gemini-3.8-flash"]
+periods = [
+  { end = "2026-12-31", input = 0.75, output = 3.75 },
+  { start = "2027-01-01", input = 1.50, output = 7.50 },
+]
+
+[models."gemini-3.6-flash"]
+periods = [
+  { end = "2026-12-31", input = 0.75, output = 3.75 },
+  { start = "2027-01-01", input = 1.50, output = 7.50 },
+]
+
+[models."gemini-3.5-flash-lite"]
+periods = [{ input = 0.30, output = 2.50 }]
+
+[models."gemini-3.1-flash-lite"]
+periods = [{ input = 0.25, output = 1.50 }]
+
+# TTS : "input" = texte envoyé, "output" = audio produit (environ 25 jetons par seconde).
+[models."gemini-3.8-flash-tts"]
+periods = [
+  { end = "2026-12-31", input = 0.50, output = 9.00 },
+  { start = "2027-01-01", input = 1.00, output = 18.00 },
+]
+
+[models."gemini-3.8-flash-lite-tts"]
+periods = [
+  { end = "2026-12-31", input = 0.50, output = 6.00 },
+  { start = "2027-01-01", input = 1.00, output = 12.00 },
+]
+
+[models."gemini-3.1-flash-tts-preview"]
+periods = [{ input = 1.00, output = 20.00 }]
+
+[models."mock"]
+periods = [{ input = 0.0, output = 0.0 }]

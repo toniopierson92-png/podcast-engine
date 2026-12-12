@@ -1,0 +1,5 @@
+[
+  { "name": "Sarah", "role": "presentateur", "voice": "Sulafat", "tone": "chaleureux", "pace": "normal" },
+  { "name": "Victor", "role": "expert", "voice": "Charon", "tone": "serieux", "pace": "pose" },
+  { "name": "Lou", "role": "debutant_curieux", "voice": "Leda", "tone": "complice", "pace": "dynamique" }
+]

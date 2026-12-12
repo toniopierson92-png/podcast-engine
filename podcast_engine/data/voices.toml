@@ -1,0 +1,37 @@
+# Voix prédéfinies de Gemini TTS (catalogue officiel, 30 voix).
+# Source : https://ai.google.dev/gemini-api/docs/speech-generation
+# "style" vient de la documentation ; "timbre" est indicatif (non documenté par Google).
+# Aucune voix clonée : seules ces voix sont acceptées.
+
+voices = [
+  { name = "Zephyr", style = "Bright", timbre = "féminin" },
+  { name = "Puck", style = "Upbeat", timbre = "masculin" },
+  { name = "Charon", style = "Informative", timbre = "masculin" },
+  { name = "Kore", style = "Firm", timbre = "féminin" },
+  { name = "Fenrir", style = "Excitable", timbre = "masculin" },
+  { name = "Leda", style = "Youthful", timbre = "féminin" },
+  { name = "Orus", style = "Firm", timbre = "masculin" },
+  { name = "Aoede", style = "Breezy", timbre = "féminin" },
+  { name = "Callirrhoe", style = "Easy-going", timbre = "féminin" },
+  { name = "Autonoe", style = "Bright", timbre = "féminin" },
+  { name = "Enceladus", style = "Breathy", timbre = "masculin" },
+  { name = "Iapetus", style = "Clear", timbre = "masculin" },
+  { name = "Umbriel", style = "Easy-going", timbre = "masculin" },
+  { name = "Algieba", style = "Smooth", timbre = "masculin" },
+  { name = "Despina", style = "Smooth", timbre = "féminin" },
+  { name = "Erinome", style = "Clear", timbre = "féminin" },
+  { name = "Algenib", style = "Gravelly", timbre = "masculin" },
+  { name = "Rasalgethi", style = "Informative", timbre = "masculin" },
+  { name = "Laomedeia", style = "Upbeat", timbre = "féminin" },
+  { name = "Achernar", style = "Soft", timbre = "féminin" },
+  { name = "Alnilam", style = "Firm", timbre = "masculin" },
+  { name = "Schedar", style = "Even", timbre = "masculin" },
+  { name = "Gacrux", style = "Mature", timbre = "féminin" },
+  { name = "Pulcherrima", style = "Forward", timbre = "féminin" },
+  { name = "Achird", style = "Friendly", timbre = "masculin" },
+  { name = "Zubenelgenubi", style = "Casual", timbre = "masculin" },
+  { name = "Vindemiatrix", style = "Gentle", timbre = "féminin" },
+  { name = "Sadachbia", style = "Lively", timbre = "masculin" },
+  { name = "Sadaltager", style = "Knowledgeable", timbre = "masculin" },
+  { name = "Sulafat", style = "Warm", timbre = "féminin" },
+]
