@@ -162,9 +162,10 @@ class GeminiSearch(SearchProvider):
 class GeminiTTS(TTSProvider):
     max_speakers_per_call = 2
 
-    def __init__(self, client, sample_rate: int = 24000):
+    def __init__(self, client, sample_rate: int = 24000, language_code: str | None = "fr-FR"):
         self.client = client
         self.sample_rate = sample_rate
+        self.language_code = language_code
 
     def synthesize(self, turns: list[TTSTurn], voices: dict[str, str], model: str) -> TTSResult:
         from google.genai import types
@@ -195,11 +196,25 @@ class GeminiTTS(TTSProvider):
                 types.Part(text=t.text, speech_metadata=types.SpeechMetadata(speaker=t.speaker, style=t.style or None))
                 for t in turns
             ]
+        if self.language_code:
+            speech.language_code = self.language_code
         config = types.GenerateContentConfig(response_modalities=["AUDIO"], speech_config=speech)
         contents = [types.Content(role="user", parts=parts)]
 
         def call():
-            resp = self.client.models.generate_content(model=model, contents=contents, config=config)
+            try:
+                resp = self.client.models.generate_content(model=model, contents=contents, config=config)
+            except Exception as exc:  # noqa: BLE001
+                # Si le modèle refuse le code de langue, on réessaie sans (langue détectée).
+                if getattr(exc, "code", None) == 400 and config.speech_config.language_code \
+                        and "language" in str(exc).lower():
+                    log.warning("Code de langue refusé par %s, nouvel essai sans.", model)
+                    config.speech_config.language_code = None
+                    self.language_code = None
+                    resp = self.client.models.generate_content(model=model, contents=contents,
+                                                               config=config)
+                else:
+                    raise
             data, mime = b"", ""
             for cand in resp.candidates or []:
                 for part in (cand.content.parts if cand.content else None) or []:

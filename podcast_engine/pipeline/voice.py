@@ -13,26 +13,28 @@ from podcast_engine.models import Character, Scene, Script
 from podcast_engine.providers.base import TTSProvider, TTSTurn
 from podcast_engine.text_utils import count_words, strip_tags, tags_to_tts
 
+# Consignes rédigées en français : une consigne en anglais pousse le modèle vers un accent
+# ou des intonations anglaises.
 TONE_STYLE = {
-    "serieux": "serious and composed",
-    "complice": "playful and warm, with a knowing smile",
-    "humoristique": "witty and amused, light-hearted",
-    "chaleureux": "warm and welcoming",
-    "neutre": "neutral and clear",
-    "passionne": "passionate and energetic",
+    "serieux": "sérieux et posé",
+    "complice": "complice et chaleureux, avec le sourire dans la voix",
+    "humoristique": "amusé et plein d'humour, léger",
+    "chaleureux": "chaleureux et accueillant",
+    "neutre": "neutre et clair",
+    "passionne": "passionné et enthousiaste",
 }
 PACE_STYLE = {
-    "pose": "speaking slowly and calmly",
-    "normal": "at a natural conversational pace",
-    "dynamique": "with a lively, brisk pace",
+    "pose": "débit lent et calme",
+    "normal": "débit naturel de conversation",
+    "dynamique": "débit vif et rythmé",
 }
 ROLE_STYLE = {
-    "presentateur": "podcast host",
-    "expert": "knowledgeable guest expert",
-    "sceptique": "skeptical guest",
-    "temoin": "guest sharing a personal story",
-    "debutant_curieux": "curious newcomer",
-    "chroniqueur": "columnist",
+    "presentateur": "animateur de podcast",
+    "expert": "expert invité",
+    "sceptique": "invité sceptique",
+    "temoin": "témoin qui raconte son expérience",
+    "debutant_curieux": "invité curieux qui découvre le sujet",
+    "chroniqueur": "chroniqueur",
 }
 SCENE_GAP_S = 0.8
 CHUNK_GAP_S = 0.25
@@ -40,10 +42,10 @@ CHUNK_GAP_S = 0.25
 
 def style_for(character: Character) -> str:
     """Consigne de style (« note du réalisateur ») d'un personnage, identique pour toutes les scènes."""
-    role = ROLE_STYLE.get(character.role, "podcast guest")
+    role = ROLE_STYLE.get(character.role, "invité de podcast")
     tone = TONE_STYLE.get(character.tone, character.tone)
     pace = PACE_STYLE.get(character.pace, character.pace)
-    return f"French {role}, {tone}, {pace}"
+    return f"{role} francophone, accent français naturel, {tone}, {pace}"
 
 
 def director_notes(characters: list[Character]) -> dict[str, str]:

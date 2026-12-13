@@ -148,3 +148,23 @@ def test_cli_mock_end_to_end(tmp_path, monkeypatch):
     assert main(["generate", "--subject", "Les volcans", "--duration", "5", "--mock", "--quiet"]) == 0
     assert list((tmp_path / "output").glob("*/episode.mp3"))
     assert main(["voices", "--json"]) == 0
+
+
+def test_cli_pace_tone_and_voice_quality(tmp_path, monkeypatch):
+    from podcast_engine.cli import main
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PODCAST_MODEL_TTS", raising=False)
+    assert main(["generate", "--subject", "Les abeilles", "--format", "interview_expert",
+                 "--pace", "pose", "--tone", "chaleureux", "--voice-quality", "standard",
+                 "--mock", "--quiet"]) == 0
+    out = next((tmp_path / "output").glob("*"))
+    report = json.loads((out / "report.json").read_text())
+    assert report["models"]["tts"] == "gemini-3.8-flash-lite-tts"
+    assert report["words"]["target"] == 5 * 135
+    assert all(c["pace"] == "pose" and c["tone"] == "chaleureux" for c in report["params"]["characters"])
+    assert report["duration"]["within_tolerance"]
+    assert main(["revoice", str(out), "--voice-quality", "premium", "--mock", "--quiet"]) == 0
+    report2 = json.loads(next((tmp_path / "output").glob("*_voix2")).joinpath("report.json").read_text())
+    assert report2["models"]["tts"] == "gemini-3.8-flash-tts" and report2["searches"] == 0
+    assert main(["formats"]) == 0

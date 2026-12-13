@@ -12,6 +12,17 @@ ROLES = ("presentateur", "expert", "sceptique", "temoin", "debutant_curieux", "c
 TONES = ("serieux", "complice", "humoristique", "chaleureux", "neutre", "passionne")
 PACES = ("pose", "normal", "dynamique")
 PRESENTER = "presentateur"
+VOICE_QUALITIES = ("premium", "standard")
+# Débit de parole selon le rythme choisi (mots par minute, base « normal » = 150).
+PACE_FACTOR = {"pose": 0.9, "normal": 1.0, "dynamique": 1.1}
+
+
+def effective_wpm(characters: list["Character"], base: int) -> int:
+    """Mots par minute visés : moyenne des rythmes des personnages."""
+    if not characters:
+        return base
+    factor = sum(PACE_FACTOR.get(c.pace, 1.0) for c in characters) / len(characters)
+    return round(base * factor)
 
 
 @dataclass
@@ -40,6 +51,7 @@ class EpisodeParams:
     level: str
     format: str
     characters: list[Character]
+    voice_quality: str = "premium"
 
     def to_dict(self) -> dict:
         return asdict(self)

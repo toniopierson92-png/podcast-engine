@@ -82,6 +82,7 @@ def test_tts_multi_speaker_request():
     svc = cfg.speech_config.multi_speaker_voice_config.speaker_voice_configs
     assert [(s.speaker, s.voice_config.prebuilt_voice_config.voice_name) for s in svc] == \
         [("Camille", "Kore"), ("Hugo", "Puck")]
+    assert cfg.speech_config.language_code == "fr-FR"
     parts = call["contents"][0].parts
     assert parts[0].speech_metadata.speaker == "Camille"
     assert parts[0].speech_metadata.style == "French podcast host"
@@ -108,3 +109,24 @@ def test_tts_refuses_three_voices():
 def test_decode_audio_raw_pcm_rate():
     pcm, rate = decode_audio(b"\x00\x00" * 4, "audio/L16;rate=16000", 24000)
     assert rate == 16000 and len(pcm) == 8
+
+
+def test_tts_retries_without_language_code_if_refused():
+    from google.genai import errors
+
+    audio = types.Part(inline_data=types.Blob(data=_wav(), mime_type="audio/wav"))
+    client = FakeClient(_resp([audio]))
+    real = client.models.generate_content
+    state = {"n": 0}
+
+    def flaky(**kw):
+        state["n"] += 1
+        if state["n"] == 1:
+            raise errors.ClientError(400, {"error": {"message": "language_code not supported"}})
+        return real(**kw)
+
+    client.models.generate_content = flaky
+    tts = GeminiTTS(client)
+    tts.synthesize([TTSTurn("A", "Bonjour")], {"A": "Kore"}, "m")
+    assert client.models.calls[0]["config"].speech_config.language_code is None
+    assert tts.language_code is None

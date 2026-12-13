@@ -42,8 +42,21 @@ python -m podcast_engine voices
 python -m podcast_engine generate --subject "Les volcans" --mock
 ```
 
-Options : `--duration` 5, 10, 20 ou 30 ; `--level` debutant, intermediaire ou expert ;
-`--format` duo_complice, interview_expert, debat ou table_ronde ; `--no-cache` pour tout refaire.
+Options de personnalisation :
+
+| Option | Valeurs | Effet |
+|---|---|---|
+| `--duration` | 5, 10, 20, 30 | durée visée en minutes |
+| `--level` | debutant, intermediaire, expert | niveau de vulgarisation |
+| `--format` | duo_complice, interview_expert, debat, table_ronde | forme : discussion à deux, interview d'un intervenant, débat, table ronde (`python -m podcast_engine formats`) |
+| `--pace` | pose, normal, dynamique | rythme de tous les personnages ; la longueur du script s'adapte pour garder la durée |
+| `--tone` | serieux, complice, humoristique, chaleureux, neutre, passionne | ton de tous les personnages |
+| `--voice-quality` | premium (défaut), standard | premium = voix plus naturelles ; standard = moins chère |
+| `--characters` | fichier JSON | noms, rôles, voix, ton et rythme de chaque personnage |
+| `--no-cache` | | refait recherches et script |
+
+`revoice` accepte aussi `--pace`, `--tone` et `--voice-quality`. Changer le rythme en revoice
+modifie la durée, puisque le script ne change pas.
 
 Chaque épisode est écrit dans `output/<date>_<titre>/` :
 
@@ -64,7 +77,7 @@ Les modèles sont définis dans `podcast_engine/data/models.toml` (surchargeable
 |---|---|
 | Plan, recherches, dossier, vérification | `gemini-3.5-flash-lite` |
 | Écriture du script | `gemini-3.8-flash` |
-| Voix | `gemini-3.8-flash-lite-tts` (option : `gemini-3.8-flash-tts`) |
+| Voix | `gemini-3.8-flash-tts` (premium) ou `gemini-3.8-flash-lite-tts` (standard) |
 
 Les prix sont centralisés dans `podcast_engine/data/pricing.toml`, avec leurs périodes.
 Le rapport donne le coût aux prix du jour **et** aux prix de la prochaine période
@@ -107,6 +120,8 @@ d'implémenter `TTSProvider` et de l'enregistrer dans `providers/factory.py`.
   ronde, à partir de 10 minutes) est une courte scène générée réplique par réplique.
 - **Consignes de style** : construites à partir du rôle, du ton et du débit de chaque
   personnage, identiques dans toutes les scènes (`report.json` → `director_notes`).
+- **Français imposé** : chaque appel de voix précise `fr-FR`, et les consignes de style sont
+  rédigées en français, pour éviter les glissements d'accent.
 - **Indications de jeu** : le script utilise `[rire]`, `[soupir]`, `[pause]`…, converties
   au moment de la synthèse dans la syntaxe Gemini (`<laugh>`, `<sigh>`, `<short pause>`).
 - **Cache** : le dossier de fond est indexé par sujet normalisé et niveau (180 jours pour un

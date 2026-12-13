@@ -8,7 +8,7 @@ research = "gemini-3.5-flash-lite"
 dossier = "gemini-3.5-flash-lite"
 script = "gemini-3.8-flash"
 verify = "gemini-3.5-flash-lite"
-tts = "gemini-3.8-flash-lite-tts"
+tts = "gemini-3.8-flash-tts"
 
 # Niveau de réflexion par étape (minimal, low, medium, high). La réflexion est facturée
 # comme de la sortie : on reste bas pour maîtriser le coût.
@@ -19,7 +19,15 @@ dossier = "low"
 script = "medium"
 verify = "low"
 
+# Qualité de voix au choix (--voice-quality) : premium = voix plus naturelles, standard = moins chère.
+[voice_quality]
+premium = "gemini-3.8-flash-tts"
+standard = "gemini-3.8-flash-lite-tts"
+default = "premium"
+
 [tts]
+# Langue imposée au modèle de voix (évite les glissements vers l'anglais).
+language_code = "fr-FR"
 # Limite de mots par appel TTS (une requête renvoie au plus ~10 min d'audio).
 max_words_per_call = 550
 # Jetons audio par seconde (sert à l'estimation en mode --mock).

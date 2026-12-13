@@ -39,6 +39,9 @@ class Settings:
     tts_max_words_per_call: int = 550
     audio_tokens_per_second: int = 25
     sample_rate: int = 24000
+    tts_language: str | None = "fr-FR"
+    voice_qualities: dict[str, str] = field(default_factory=dict)
+    default_voice_quality: str = "premium"
     words_per_minute: int = 150
     cache_dir: Path = Path(".cache/podcast_engine")
     output_dir: Path = Path("output")
@@ -64,6 +67,9 @@ class Settings:
             tts_max_words_per_call=int(tts.get("max_words_per_call", 550)),
             audio_tokens_per_second=int(tts.get("audio_tokens_per_second", 25)),
             sample_rate=int(tts.get("sample_rate", 24000)),
+            tts_language=tts.get("language_code") or None,
+            voice_qualities={k: v for k, v in cfg.get("voice_quality", {}).items() if k != "default"},
+            default_voice_quality=cfg.get("voice_quality", {}).get("default", "premium"),
             words_per_minute=int(os.environ.get("PODCAST_WORDS_PER_MINUTE", 150)),
             cache_dir=Path(os.environ.get("PODCAST_CACHE_DIR", ".cache/podcast_engine")),
             output_dir=Path(os.environ.get("PODCAST_OUTPUT_DIR", "output")),
@@ -95,6 +101,14 @@ def install_secret_filter(secret: str) -> None:
     root.addFilter(flt)
     for handler in root.handlers:
         handler.addFilter(flt)
+
+
+def tts_model_for(settings: "Settings", quality: str | None) -> str:
+    """Modèle de voix selon la qualité choisie ; PODCAST_MODEL_TTS garde la priorité."""
+    if os.environ.get("PODCAST_MODEL_TTS"):
+        return settings.models["tts"]
+    quality = quality or settings.default_voice_quality
+    return settings.voice_qualities.get(quality, settings.models["tts"])
 
 
 def redact(text: str, settings: Settings | None) -> str:

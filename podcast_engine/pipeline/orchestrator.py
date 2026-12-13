@@ -10,9 +10,9 @@ from pathlib import Path
 from podcast_engine.audio import find_jingle, master_mp3, probe_duration
 from podcast_engine.cache import TTL_DAYS, JsonCache, make_key
 from podcast_engine.characters import preset
-from podcast_engine.config import Settings
+from podcast_engine.config import Settings, tts_model_for
 from podcast_engine.costs import CostTracker
-from podcast_engine.models import Character, EpisodeParams, Script
+from podcast_engine.models import Character, EpisodeParams, Script, effective_wpm
 from podcast_engine.outputs import transcript_md, write_json
 from podcast_engine.pipeline import dossier as dossier_step
 from podcast_engine.pipeline import planner, research, script as script_step, verify, voice
@@ -81,10 +81,11 @@ def generate(params: EpisodeParams, providers: Providers, settings: Settings,
 
     # 4-5. Script (cache séparé de l'audio) puis vérification.
     progress.step("Écriture du script")
-    target_words = params.duration_min * settings.words_per_minute
+    wpm = effective_wpm(params.characters, settings.words_per_minute)
+    target_words = params.duration_min * wpm
     script_key = make_key("script", dossier_key, params.duration_min, params.format,
                           [(c.name, c.role, c.tone) for c in params.characters],
-                          m["script"], settings.words_per_minute)
+                          m["script"], wpm)
     scripts = _ns(settings, providers.mock, "scripts")
     cached_script = scripts.get(script_key) if use_cache else None
     if cached_script:
@@ -95,7 +96,7 @@ def generate(params: EpisodeParams, providers: Providers, settings: Settings,
     else:
         cache_hits["script"] = False
         skeleton = script_step.plan_scenes(params.characters, params.duration_min,
-                                           settings.words_per_minute, bool(fmt.get("trio_scene")))
+                                           wpm, bool(fmt.get("trio_scene")))
         script = script_step.write_script(
             providers.llm, subject=params.subject, title=plan.title, level=params.level,
             writing=fmt.get("writing", ""), sensitive=plan.sensitive, characters=params.characters,
@@ -127,13 +128,14 @@ def generate(params: EpisodeParams, providers: Providers, settings: Settings,
 
 
 def revoice(episode_dir: Path, characters: list[Character], providers: Providers,
-            settings: Settings, progress: Progress) -> Path:
+            settings: Settings, progress: Progress, voice_quality: str | None = None) -> Path:
     """Même script, nouvelles voix : aucun appel de recherche ni d'écriture."""
     episode_dir = Path(episode_dir)
     script = Script.from_dict(json.loads((episode_dir / "script.json").read_text(encoding="utf-8")))
     params_d = json.loads((episode_dir / "params.json").read_text(encoding="utf-8"))
     params = EpisodeParams(subject=params_d["subject"], duration_min=params_d["duration_min"],
-                           level=params_d["level"], format=params_d["format"], characters=characters)
+                           level=params_d["level"], format=params_d["format"], characters=characters,
+                           voice_quality=voice_quality or params_d.get("voice_quality", "premium"))
     n = 2
     while (out_dir := episode_dir.parent / f"{episode_dir.name}_voix{n}").exists():
         n += 1
@@ -150,7 +152,8 @@ def revoice(episode_dir: Path, characters: list[Character], providers: Providers
 def _render(out_dir: Path, script: Script, characters: list[Character], params: EpisodeParams,
             providers: Providers, settings: Settings, progress: Progress, tracker: CostTracker,
             extra: dict) -> Path:
-    m = settings.models
+    m = dict(settings.models)
+    m["tts"] = tts_model_for(settings, params.voice_quality)
     write_json(out_dir / "script.json", script.to_dict())
     write_json(out_dir / "params.json", params.to_dict())
     (out_dir / "transcript.md").write_text(transcript_md(script, characters), encoding="utf-8")
@@ -187,7 +190,8 @@ def _render(out_dir: Path, script: Script, characters: list[Character], params: 
             "deviation": round(deviation, 3),
             "within_tolerance": abs(deviation) <= DURATION_TOLERANCE,
         },
-        "words": {"total": script.word_count(), "target": params.duration_min * settings.words_per_minute},
+        "words": {"total": script.word_count(),
+                  "target": params.duration_min * effective_wpm(params.characters, settings.words_per_minute)},
         "scenes": [{"id": s.id, "kind": s.kind, "tts_mode": s.tts_mode,
                     "speakers": s.distinct_speakers(), "words": s.word_count()} for s in script.scenes],
         "director_notes": voice.director_notes(characters),

@@ -15,8 +15,17 @@ from podcast_engine.characters import (
     resolve_characters,
     voice_catalog,
 )
-from podcast_engine.config import Settings, redact
-from podcast_engine.models import DURATIONS, FORMATS, LEVELS, Character, EpisodeParams
+from podcast_engine.config import Settings, load_toml, redact
+from podcast_engine.models import (
+    DURATIONS,
+    FORMATS,
+    LEVELS,
+    PACES,
+    TONES,
+    VOICE_QUALITIES,
+    Character,
+    EpisodeParams,
+)
 from podcast_engine.pipeline.planner import SubjectRefused
 from podcast_engine.pipeline.voice import SceneSynthesisError
 from podcast_engine.progress import Progress
@@ -31,22 +40,53 @@ def _parser() -> argparse.ArgumentParser:
     g.add_argument("--subject", required=True, help="sujet de l'épisode (texte libre)")
     g.add_argument("--duration", type=int, choices=DURATIONS, default=5, help="durée en minutes")
     g.add_argument("--level", choices=LEVELS, default="debutant")
-    g.add_argument("--format", choices=FORMATS, default="duo_complice")
+    g.add_argument("--format", choices=FORMATS, default="duo_complice",
+                   help="forme de l'épisode (voir : python -m podcast_engine formats)")
     g.add_argument("--characters", type=Path, help="fichier JSON de personnages personnalisés")
+    _add_voice_options(g)
     g.add_argument("--mock", action="store_true", help="tout le pipeline sans appel API (faux audio)")
     g.add_argument("--no-cache", action="store_true", help="ignorer le cache (dossier et script)")
     g.add_argument("--quiet", action="store_true")
 
     r = sub.add_parser("revoice", help="regénérer l'audio d'un épisode avec d'autres voix")
     r.add_argument("episode_dir", type=Path)
-    r.add_argument("--characters", type=Path, required=True,
-                   help="fichier JSON : name + voice/tone/pace à changer")
+    r.add_argument("--characters", type=Path,
+                   help="fichier JSON : name + voice/tone/pace à changer (facultatif)")
+    _add_voice_options(r)
     r.add_argument("--mock", action="store_true")
     r.add_argument("--quiet", action="store_true")
 
     v = sub.add_parser("voices", help="lister les voix disponibles")
     v.add_argument("--json", action="store_true")
+
+    sub.add_parser("formats", help="lister les formats (discussion, interview, débat...)")
     return p
+
+
+def _add_voice_options(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--pace", choices=PACES,
+                   help="rythme de parole de tous les personnages (la longueur du script s'adapte)")
+    p.add_argument("--tone", choices=TONES, help="ton de tous les personnages")
+    p.add_argument("--voice-quality", choices=VOICE_QUALITIES,
+                   help="premium (voix plus naturelles, par défaut) ou standard (moins chère)")
+
+
+def _apply_global(characters: list[Character], args) -> list[Character]:
+    for c in characters:
+        if args.pace:
+            c.pace = args.pace
+        if args.tone:
+            c.tone = args.tone
+    return characters
+
+
+def cmd_formats(_args) -> int:
+    presets = load_toml("presets.toml")
+    print("Formats disponibles (--format) :\n")
+    for key, p in presets.items():
+        who = ", ".join(f"{c['name']} ({c['role']})" for c in p["characters"])
+        print(f"  {key:<17} {p['label']} : {p['writing']}\n  {'':<17} personnages par défaut : {who}\n")
+    return 0
 
 
 def cmd_voices(args) -> int:
@@ -65,12 +105,13 @@ def cmd_generate(args, settings: Settings) -> int:
     from podcast_engine.providers.factory import build_providers
 
     overrides = load_characters_file(args.characters) if args.characters else None
-    characters = resolve_characters(args.format, overrides)
+    characters = _apply_global(resolve_characters(args.format, overrides), args)
     params = EpisodeParams(subject=args.subject.strip(), duration_min=args.duration, level=args.level,
-                           format=args.format, characters=characters)
+                           format=args.format, characters=characters,
+                           voice_quality=args.voice_quality or settings.default_voice_quality)
     progress = Progress(quiet=args.quiet)
     progress.step(f"Épisode « {params.subject} » : {params.duration_min} min, {params.level}, "
-                  f"{params.format}" + (" (mode mock)" if args.mock else ""))
+                  f"{params.format}, voix {params.voice_quality}" + (" (mode mock)" if args.mock else ""))
     progress.info("personnages : " + ", ".join(f"{c.name} ({c.role}, {c.voice})" for c in characters))
     providers = build_providers(settings, mock=args.mock)
     out = generate(params, providers, settings, progress, use_cache=not args.no_cache)
@@ -87,10 +128,11 @@ def cmd_revoice(args, settings: Settings) -> int:
         raise CharacterError(f"{ep} ne contient pas de script.json : est-ce bien un dossier d'épisode ?")
     params = json.loads((ep / "params.json").read_text(encoding="utf-8"))
     current = [Character.from_dict(c) for c in params["characters"]]
-    characters = apply_revoice(current, load_characters_file(args.characters))
+    overrides = load_characters_file(args.characters) if args.characters else []
+    characters = _apply_global(apply_revoice(current, overrides), args)
     progress = Progress(quiet=args.quiet)
     providers = build_providers(settings, mock=args.mock)
-    out = revoice(ep, characters, providers, settings, progress)
+    out = revoice(ep, characters, providers, settings, progress, voice_quality=args.voice_quality)
     print(out)
     return 0
 
@@ -102,6 +144,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "voices":
             return cmd_voices(args)
+        if args.command == "formats":
+            return cmd_formats(args)
         if args.command == "generate":
             return cmd_generate(args, settings)
         if args.command == "revoice":

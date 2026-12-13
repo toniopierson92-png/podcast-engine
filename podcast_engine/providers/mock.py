@@ -150,7 +150,8 @@ class MockTTS(TTSProvider):
         self.calls.append(turns)
         pcm = bytearray()
         for t in turns:
-            seconds = count_words(strip_tags(t.text)) * 60.0 / self.wpm
+            factor = 0.9 if "lent" in t.style else 1.1 if "vif" in t.style else 1.0
+            seconds = count_words(strip_tags(t.text)) * 60.0 / (self.wpm * factor)
             freq = (160, 200, 240, 300, 400)[sum(map(ord, voices[t.speaker])) % 5]
             period = self.sample_rate // freq
             cycle = b"".join(struct.pack("<h", int(1200 * math.sin(2 * math.pi * k / period)))

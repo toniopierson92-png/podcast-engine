@@ -27,4 +27,4 @@ def build_providers(settings: Settings, mock: bool = False) -> Providers:
     from podcast_engine.providers.gemini import GeminiLLM, GeminiSearch, GeminiTTS, make_client
 
     client = make_client(settings)
-    return Providers(GeminiLLM(client), GeminiSearch(client), GeminiTTS(client, settings.sample_rate))
+    return Providers(GeminiLLM(client), GeminiSearch(client), GeminiTTS(client, settings.sample_rate, settings.tts_language))
