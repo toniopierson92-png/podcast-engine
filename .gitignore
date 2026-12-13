@@ -13,6 +13,7 @@ venv/
 
 # Données générées
 output/
+server_data/
 .cache/
 assets/*.mp3
 assets/*.wav

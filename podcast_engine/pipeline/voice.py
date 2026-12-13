@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,6 +92,18 @@ def _signature(call: TTSCall, voices: dict[str, str], model: str) -> str:
     return hashlib.sha256(json.dumps(payload, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:32]
 
 
+_LIMITERS: dict[float, RateLimiter] = {}
+_LIMITERS_LOCK = threading.Lock()
+
+
+def shared_limiter(requests_per_minute: float) -> RateLimiter:
+    """Un limiteur commun à tous les épisodes du processus (le quota Google est par projet)."""
+    with _LIMITERS_LOCK:
+        if requests_per_minute not in _LIMITERS:
+            _LIMITERS[requests_per_minute] = RateLimiter(requests_per_minute)
+        return _LIMITERS[requests_per_minute]
+
+
 class SceneSynthesisError(Exception):
     def __init__(self, failed: dict[str, str]):
         self.failed = failed
@@ -106,7 +119,7 @@ def synthesize_script(tts: TTSProvider, script: Script, characters: list[Charact
     styles = director_notes(characters)
     cache_dir.mkdir(parents=True, exist_ok=True)
     scenes_dir.mkdir(parents=True, exist_ok=True)
-    limiter = RateLimiter(requests_per_minute)
+    limiter = shared_limiter(requests_per_minute)
 
     def run_call(call: TTSCall) -> tuple[bytes, int]:
         sig = _signature(call, voices, model)

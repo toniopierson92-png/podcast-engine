@@ -68,6 +68,47 @@ Chaque épisode est écrit dans `output/<date>_<titre>/` :
 | `report.json` | durée réelle, recherches, jetons et coût estimé par étape et au total, rapport de vérification |
 | `script.json`, `params.json` | script et paramètres, réutilisés par `revoice` |
 
+## Serveur (phase 2)
+
+Le serveur expose le moteur par une API web, pour l'application mobile. Un épisode prend
+plusieurs minutes : l'appli reçoit tout de suite un numéro de tâche et suit sa progression.
+
+```bash
+pip install -e ".[server]"
+# Dans .env : GEMINI_API_KEY=... et PODCAST_ADMIN_TOKEN=<un long secret>
+python -m podcast_engine serve                 # http://127.0.0.1:8000, documentation sur /docs
+python -m podcast_engine serve --mock          # sans clé ni dépense, pour tester
+python -m podcast_engine create-user --name Tony --credits 500   # affiche le jeton d'accès
+```
+
+| Méthode | Chemin | Rôle |
+|---|---|---|
+| GET | `/v1/voices`, `/v1/formats` | catalogue des voix et des formats |
+| GET | `/v1/me` | crédits et historique |
+| POST | `/v1/episodes` | demander un épisode (mêmes options que la ligne de commande) |
+| GET | `/v1/jobs/{id}` | état, place dans la file, progression, coût |
+| DELETE | `/v1/jobs/{id}` | annuler une demande encore en attente |
+| GET | `/v1/episodes`, `/v1/episodes/{id}` | épisodes de l'utilisateur |
+| GET | `/v1/episodes/{id}/audio` \| `/transcript` \| `/sources` | fichiers de l'épisode |
+| POST | `/v1/episodes/{id}/revoice` | mêmes textes, nouvelles voix |
+| POST | `/v1/admin/users`, `/v1/admin/users/{id}/credits` | administration (jeton admin) |
+
+Toutes les routes `/v1` sauf les catalogues demandent `Authorization: Bearer <jeton>`.
+
+**Crédits** : 1 crédit = 0,01 $ de coût API (`podcast_engine/data/server.toml`). Une estimation
+prudente est réservée au lancement, puis le coût réel est facturé et le reste rendu. En cas
+d'échec ou de refus du sujet, tout est rendu. Chaque mouvement est inscrit dans un journal.
+
+**File d'attente** : `workers = 1` par défaut, pour respecter la limite de 10 requêtes de voix
+par minute ; le limiteur est commun à tous les épisodes. Une tâche interrompue (serveur
+arrêté) repart au redémarrage et reprend grâce au cache.
+
+**Stockage** : base SQLite et fichiers dans `--data-dir`. La base (`server/db.py`) et le
+stockage (`server/storage.py`) sont isolés pour passer plus tard à Cloud SQL et Cloud Storage.
+
+**Docker** : `docker build -t podcast-engine .` puis
+`docker run -p 8000:8000 -v $PWD/server_data:/data --env-file .env podcast-engine`.
+
 ## Choix des modèles et coût
 
 Les modèles sont définis dans `podcast_engine/data/models.toml` (surchargeables par

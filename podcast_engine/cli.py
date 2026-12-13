@@ -60,7 +60,46 @@ def _parser() -> argparse.ArgumentParser:
     v.add_argument("--json", action="store_true")
 
     sub.add_parser("formats", help="lister les formats (discussion, interview, débat...)")
+
+    sv = sub.add_parser("serve", help="lancer le serveur HTTP (phase 2)")
+    sv.add_argument("--host", default="127.0.0.1")
+    sv.add_argument("--port", type=int, default=8000)
+    sv.add_argument("--data-dir", type=Path, default=Path("server_data"),
+                    help="base de données, épisodes et cache du serveur")
+    sv.add_argument("--workers", type=int, help="épisodes générés en parallèle")
+    sv.add_argument("--mock", action="store_true", help="serveur sans appel API (faux audio)")
+
+    cu = sub.add_parser("create-user", help="créer un utilisateur du serveur et afficher son jeton")
+    cu.add_argument("--name", required=True)
+    cu.add_argument("--credits", type=int, help="crédits de départ (1 crédit = 0,01 $)")
+    cu.add_argument("--data-dir", type=Path, default=Path("server_data"))
     return p
+
+
+def cmd_serve(args, settings: Settings) -> int:
+    try:
+        import uvicorn
+    except ImportError:
+        raise RuntimeError("Le serveur nécessite : pip install -e \".[server]\"")
+    from podcast_engine.server.app import create_app
+
+    if not args.mock and settings.backend != "vertex" and not settings.api_key:
+        raise RuntimeError("GEMINI_API_KEY est absente (ou lancez le serveur avec --mock).")
+    app = create_app(settings, data_dir=args.data_dir, mock=args.mock, workers=args.workers)
+    print(f"Serveur sur http://{args.host}:{args.port} (documentation : /docs)"
+          + (" — mode mock" if args.mock else ""), file=sys.stderr)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
+    return 0
+
+
+def cmd_create_user(args) -> int:
+    from podcast_engine.server.db import Database
+
+    credits = args.credits if args.credits is not None else load_toml("server.toml")["credits"]["initial_credits"]
+    user, token = Database(args.data_dir / "podcast.db").create_user(args.name, credits)
+    print(f"Utilisateur {user['name']} ({user['id']}) créé avec {user['credits']} crédits.")
+    print(f"Jeton d'accès (à conserver, il ne sera plus affiché) : {token}")
+    return 0
 
 
 def _add_voice_options(p: argparse.ArgumentParser) -> None:
@@ -146,6 +185,10 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_voices(args)
         if args.command == "formats":
             return cmd_formats(args)
+        if args.command == "serve":
+            return cmd_serve(args, settings)
+        if args.command == "create-user":
+            return cmd_create_user(args)
         if args.command == "generate":
             return cmd_generate(args, settings)
         if args.command == "revoice":

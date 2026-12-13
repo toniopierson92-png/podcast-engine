@@ -1,0 +1,17 @@
+# Réglages du serveur (phase 2).
+
+[credits]
+# Valeur d'un crédit en dollars : 1 crédit = 0,01 $ de coût API.
+credit_value_usd = 0.01
+# Crédits offerts à la création d'un utilisateur.
+initial_credits = 200
+# Estimation réservée au lancement (en $ par minute d'épisode), ajustée au coût réel ensuite.
+# Volontairement prudente : le surplus est rendu à la fin.
+estimate_usd_per_minute = { standard = 0.05, premium = 0.07 }
+# Un changement de voix ne coûte que la voix.
+revoice_usd_per_minute = { standard = 0.02, premium = 0.04 }
+
+[queue]
+# Nombre d'épisodes générés en parallèle. 1 suffit avec la limite de 10 requêtes de voix
+# par minute ; à augmenter avec les quotas Google.
+workers = 1
