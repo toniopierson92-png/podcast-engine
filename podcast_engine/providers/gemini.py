@@ -41,7 +41,8 @@ def make_client(settings: Settings):
             "GEMINI_API_KEY est absente. Copiez .env.example en .env et renseignez la clé, "
             "ou utilisez --mock."
         )
-    return genai.Client(api_key=settings.api_key)
+    # Les réglages de voix (speech_config) n'existent que dans l'API v1beta.
+    return genai.Client(api_key=settings.api_key, http_options={"api_version": "v1beta"})
 
 
 def _usage(resp, search_queries: int = 0) -> Usage:

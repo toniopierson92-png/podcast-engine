@@ -13,6 +13,8 @@ from podcast_engine.text_utils import STAGE_TAGS
 log = logging.getLogger(__name__)
 
 LENGTH_TOLERANCE = 0.10
+# Un script trop court donne un épisode trop court : on corrige dès -5 %.
+SHORT_TOLERANCE = 0.05
 BODY_SCENES = {5: 2, 10: 3, 20: 5, 30: 7}
 
 ROLE_WRITING = {
@@ -189,7 +191,7 @@ def adjust_length(llm: LLMProvider, script: Script, *, target_words: int, dossie
     names = [c.name for c in characters]
     for attempt in range(max_passes):
         dev = length_deviation(script, target_words)
-        if abs(dev) <= LENGTH_TOLERANCE:
+        if -SHORT_TOLERANCE <= dev <= LENGTH_TOLERANCE:
             break
         verb = "allonge" if dev < 0 else "raccourcis"
         progress.info(f"longueur : {script.word_count()} mots pour {target_words} visés "
