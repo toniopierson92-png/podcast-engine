@@ -41,7 +41,7 @@ class Settings:
     sample_rate: int = 24000
     tts_language: str | None = "fr-FR"
     voice_qualities: dict[str, str] = field(default_factory=dict)
-    default_voice_quality: str = "premium"
+    default_voice_quality: str = "standard"
     words_per_minute: int = 150
     cache_dir: Path = Path(".cache/podcast_engine")
     output_dir: Path = Path("output")
@@ -69,7 +69,7 @@ class Settings:
             sample_rate=int(tts.get("sample_rate", 24000)),
             tts_language=tts.get("language_code") or None,
             voice_qualities={k: v for k, v in cfg.get("voice_quality", {}).items() if k != "default"},
-            default_voice_quality=cfg.get("voice_quality", {}).get("default", "premium"),
+            default_voice_quality=cfg.get("voice_quality", {}).get("default", "standard"),
             words_per_minute=int(os.environ.get("PODCAST_WORDS_PER_MINUTE", 150)),
             cache_dir=Path(os.environ.get("PODCAST_CACHE_DIR", ".cache/podcast_engine")),
             output_dir=Path(os.environ.get("PODCAST_OUTPUT_DIR", "output")),

@@ -56,4 +56,4 @@ def test_voice_quality_selects_tts_model(monkeypatch):
     s = Settings.from_env()
     assert tts_model_for(s, "premium") == "gemini-3.8-flash-tts"
     assert tts_model_for(s, "standard") == "gemini-3.8-flash-lite-tts"
-    assert tts_model_for(s, None) == "gemini-3.8-flash-tts"
+    assert tts_model_for(s, None) == "gemini-3.8-flash-lite-tts"

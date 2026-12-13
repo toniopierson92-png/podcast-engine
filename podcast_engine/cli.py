@@ -68,7 +68,7 @@ def _add_voice_options(p: argparse.ArgumentParser) -> None:
                    help="rythme de parole de tous les personnages (la longueur du script s'adapte)")
     p.add_argument("--tone", choices=TONES, help="ton de tous les personnages")
     p.add_argument("--voice-quality", choices=VOICE_QUALITIES,
-                   help="premium (voix plus naturelles, par défaut) ou standard (moins chère)")
+                   help="standard (par défaut) ou premium (modèle haut de gamme, plus cher)")
 
 
 def _apply_global(characters: list[Character], args) -> list[Character]:

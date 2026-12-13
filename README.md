@@ -51,7 +51,7 @@ Options de personnalisation :
 | `--format` | duo_complice, interview_expert, debat, table_ronde | forme : discussion à deux, interview d'un intervenant, débat, table ronde (`python -m podcast_engine formats`) |
 | `--pace` | pose, normal, dynamique | rythme de tous les personnages ; la longueur du script s'adapte pour garder la durée |
 | `--tone` | serieux, complice, humoristique, chaleureux, neutre, passionne | ton de tous les personnages |
-| `--voice-quality` | premium (défaut), standard | premium = voix plus naturelles ; standard = moins chère |
+| `--voice-quality` | standard (défaut), premium | premium = modèle haut de gamme, plus cher (pas de différence nette à l'écoute) |
 | `--characters` | fichier JSON | noms, rôles, voix, ton et rythme de chaque personnage |
 | `--no-cache` | | refait recherches et script |
 
@@ -77,7 +77,7 @@ Les modèles sont définis dans `podcast_engine/data/models.toml` (surchargeable
 |---|---|
 | Plan, recherches, dossier, vérification | `gemini-3.5-flash-lite` |
 | Écriture du script | `gemini-3.8-flash` |
-| Voix | `gemini-3.8-flash-tts` (premium) ou `gemini-3.8-flash-lite-tts` (standard) |
+| Voix | `gemini-3.8-flash-lite-tts` (standard) ou `gemini-3.8-flash-tts` (premium) |
 
 Les prix sont centralisés dans `podcast_engine/data/pricing.toml`, avec leurs périodes.
 Le rapport donne le coût aux prix du jour **et** aux prix de la prochaine période

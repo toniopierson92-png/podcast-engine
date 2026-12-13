@@ -135,7 +135,7 @@ def revoice(episode_dir: Path, characters: list[Character], providers: Providers
     params_d = json.loads((episode_dir / "params.json").read_text(encoding="utf-8"))
     params = EpisodeParams(subject=params_d["subject"], duration_min=params_d["duration_min"],
                            level=params_d["level"], format=params_d["format"], characters=characters,
-                           voice_quality=voice_quality or params_d.get("voice_quality", "premium"))
+                           voice_quality=voice_quality or params_d.get("voice_quality", "standard"))
     n = 2
     while (out_dir := episode_dir.parent / f"{episode_dir.name}_voix{n}").exists():
         n += 1

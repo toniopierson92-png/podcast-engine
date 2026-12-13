@@ -51,7 +51,7 @@ class EpisodeParams:
     level: str
     format: str
     characters: list[Character]
-    voice_quality: str = "premium"
+    voice_quality: str = "standard"
 
     def to_dict(self) -> dict:
         return asdict(self)
