@@ -40,6 +40,7 @@ class Settings:
     audio_tokens_per_second: int = 25
     sample_rate: int = 24000
     tts_language: str | None = "fr-FR"
+    tts_requests_per_minute: float = 10
     voice_qualities: dict[str, str] = field(default_factory=dict)
     default_voice_quality: str = "standard"
     words_per_minute: int = 150
@@ -68,6 +69,8 @@ class Settings:
             audio_tokens_per_second=int(tts.get("audio_tokens_per_second", 25)),
             sample_rate=int(tts.get("sample_rate", 24000)),
             tts_language=tts.get("language_code") or None,
+            tts_requests_per_minute=float(os.environ.get("PODCAST_TTS_RPM",
+                                                         tts.get("requests_per_minute", 10))),
             voice_qualities={k: v for k, v in cfg.get("voice_quality", {}).items() if k != "default"},
             default_voice_quality=cfg.get("voice_quality", {}).get("default", "standard"),
             words_per_minute=int(os.environ.get("PODCAST_WORDS_PER_MINUTE", 150)),

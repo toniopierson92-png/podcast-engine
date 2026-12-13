@@ -74,11 +74,16 @@ def test_tts_calls_never_exceed_two_voices_or_word_limit():
     assert sum(len(c.turns) for c in calls) == 30
 
 
-def test_line_by_line_gives_single_voice_calls():
+def test_trio_scene_grouped_into_two_voice_calls():
     chars = resolve_characters("debat")
-    scene = _scene(6, [c.name for c in chars], mode="line_by_line")
+    a, b, c = (ch.name for ch in chars)
+    text = "mot " * 10
+    order = [a, b, a, b, c, a, c, b]
+    scene = Scene("s05", "trio", [a, b, c], 0, [Line(s, text) for s in order], tts_mode="line_by_line")
     calls = plan_tts_calls(scene, director_notes(chars), 550)
-    assert len(calls) == 6 and all(len(c.turns) == 1 for c in calls)
+    assert all(len({t.speaker for t in call.turns}) <= 2 for call in calls)
+    assert [t.speaker for call in calls for t in call.turns] == order  # ordre préservé
+    assert len(calls) == 3  # [a b a b] [c a c] [b] au lieu de 8 appels
 
 
 def test_mock_tts_rejects_three_voices():

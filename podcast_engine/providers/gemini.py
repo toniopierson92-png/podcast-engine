@@ -226,7 +226,8 @@ class GeminiTTS(TTSProvider):
             pcm, rate = decode_audio(data, mime, self.sample_rate)
             return TTSResult(pcm=pcm, sample_rate=rate, usage=_usage(resp))
 
-        return with_retries(call, label="TTS", attempts=5)
+        # 429 (quota par minute) : délais longs pour laisser la fenêtre d'une minute se libérer.
+        return with_retries(call, label="TTS", attempts=6, base_delay=5.0, max_delay=60.0)
 
 
 def decode_audio(data: bytes, mime: str, default_rate: int) -> tuple[bytes, int]:

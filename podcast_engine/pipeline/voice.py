@@ -10,7 +10,9 @@ from pathlib import Path
 
 from podcast_engine.audio import read_wav, silence, write_wav
 from podcast_engine.models import Character, Scene, Script
+from podcast_engine.costs import Usage
 from podcast_engine.providers.base import TTSProvider, TTSTurn
+from podcast_engine.retry import RateLimiter
 from podcast_engine.text_utils import count_words, strip_tags, tags_to_tts
 
 # Consignes rédigées en français : une consigne en anglais pousse le modèle vers un accent
@@ -59,11 +61,14 @@ class TTSCall:
 
 
 def plan_tts_calls(scene: Scene, styles: dict[str, str], max_words: int) -> list[TTSCall]:
-    """Découpe une scène en appels TTS : jamais plus de 2 voix, jamais plus de `max_words` mots."""
+    """Découpe une scène en appels TTS : jamais plus de 2 voix, jamais plus de `max_words` mots.
+
+    Une scène à trois (« line_by_line ») est découpée en suites de répliques consécutives ne
+    faisant intervenir que 2 voix : bien moins d'appels qu'une réplique par appel, ce qui
+    compte avec la limite de requêtes par minute.
+    """
     turns = [TTSTurn(speaker=l.speaker, text=tags_to_tts(l.text), style=styles.get(l.speaker, ""))
              for l in scene.lines if strip_tags(l.text)]
-    if scene.tts_mode == "line_by_line":
-        return [TTSCall(scene.id, [t]) for t in turns]
     calls: list[TTSCall] = []
     current: list[TTSTurn] = []
     words = 0
@@ -94,24 +99,30 @@ class SceneSynthesisError(Exception):
 
 def synthesize_script(tts: TTSProvider, script: Script, characters: list[Character], *, model: str,
                       max_words: int, sample_rate: int, cache_dir: Path, scenes_dir: Path, tracker,
-                      progress, max_workers: int = 3) -> list[Path]:
+                      progress, max_workers: int = 3, requests_per_minute: float = 0) -> list[Path]:
     """Génère un WAV par scène. Les morceaux déjà générés (cache) ne sont pas refaits :
     si une scène échoue, relancer la commande ne régénère qu'elle."""
     voices = {c.name: c.voice for c in characters}
     styles = director_notes(characters)
     cache_dir.mkdir(parents=True, exist_ok=True)
     scenes_dir.mkdir(parents=True, exist_ok=True)
+    limiter = RateLimiter(requests_per_minute)
 
     def run_call(call: TTSCall) -> tuple[bytes, int]:
         sig = _signature(call, voices, model)
         cached = cache_dir / f"{sig}.wav"
+        meta = cache_dir / f"{sig}.json"
         if cached.exists():
+            if meta.exists():  # coût déjà payé, compté à part dans le rapport
+                tracker.add("tts", model, Usage(**json.loads(meta.read_text())), reused=True)
             return read_wav(cached)
         if len({t.speaker for t in call.turns}) > tts.max_speakers_per_call:
             raise ValueError("plus de 2 voix dans un appel TTS")
+        limiter.wait()
         res = tts.synthesize(call.turns, voices, model)
         tracker.add("tts", model, res.usage)
         write_wav(cached, res.pcm, res.sample_rate)
+        meta.write_text(json.dumps(res.usage.__dict__))
         return res.pcm, res.sample_rate
 
     def run_scene(scene: Scene) -> Path:

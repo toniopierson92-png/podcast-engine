@@ -71,6 +71,7 @@ class StepRecord:
     model: str
     usage: Usage = field(default_factory=Usage)
     calls: int = 0
+    reused: bool = False  # True : étape reprise du cache (payée lors d'une génération précédente)
 
 
 class CostTracker:
@@ -80,19 +81,29 @@ class CostTracker:
         self._steps: dict[str, StepRecord] = {}
         self._lock = threading.Lock()
 
-    def add(self, step: str, model: str, usage: Usage) -> None:
+    def add(self, step: str, model: str, usage: Usage, reused: bool = False, calls: int = 1) -> None:
         with self._lock:
-            key = f"{step}:{model}"
-            rec = self._steps.setdefault(key, StepRecord(step=step, model=model))
+            key = f"{step}:{model}:{'cache' if reused else 'run'}"
+            rec = self._steps.setdefault(key, StepRecord(step=step, model=model, reused=reused))
             rec.usage += usage
-            rec.calls += 1
+            rec.calls += calls
+
+    def export(self, steps: set[str]) -> list[dict]:
+        """Usage des étapes données, pour le stocker avec une entrée de cache."""
+        return [{"step": r.step, "model": r.model, "calls": r.calls, "usage": r.usage.__dict__.copy()}
+                for r in self.records if r.step in steps]
+
+    def import_reused(self, records: list[dict] | None) -> None:
+        """Ajoute le coût d'étapes reprises du cache (marquées comme déjà payées)."""
+        for r in records or []:
+            self.add(r["step"], r["model"], Usage(**r["usage"]), reused=True, calls=r.get("calls", 1))
 
     @property
     def records(self) -> list[StepRecord]:
         return list(self._steps.values())
 
-    def total_search_queries(self) -> int:
-        return sum(r.usage.search_queries for r in self.records)
+    def total_search_queries(self, include_reused: bool = False) -> int:
+        return sum(r.usage.search_queries for r in self.records if include_reused or not r.reused)
 
     def report(self, on: date | None = None) -> dict:
         on = on or date.today()
@@ -101,8 +112,9 @@ class CostTracker:
         change = next_price_change(models, on)
         if change:
             dates["next_pricing"] = change
-        out: dict = {"steps": [], "totals": {}}
+        out: dict = {"steps": [], "totals": {}, "episode_totals": {}}
         totals = {k: 0.0 for k in dates}
+        episode = {k: 0.0 for k in dates}
         for rec in self.records:
             row = {
                 "step": rec.step,
@@ -112,6 +124,7 @@ class CostTracker:
                 "output_tokens": rec.usage.output_tokens,
                 "thinking_tokens": rec.usage.thinking_tokens,
                 "search_queries": rec.usage.search_queries,
+                "reused_from_cache": rec.reused,
                 "cost_usd": {},
             }
             for label, d in dates.items():
@@ -119,10 +132,15 @@ class CostTracker:
                 cost = rec.usage.input_tokens * pin / 1e6 + rec.usage.output_tokens * pout / 1e6
                 cost += search_cost(rec.usage.search_queries)
                 row["cost_usd"][label] = round(cost, 5)
-                totals[label] += cost
+                episode[label] += cost
+                if not rec.reused:
+                    totals[label] += cost
             out["steps"].append(row)
+        # totals : dépensé par cette exécution ; episode_totals : coût complet de l'épisode,
+        # étapes reprises du cache comprises.
         for label, d in dates.items():
             out["totals"][label] = {"date": d.isoformat(), "cost_usd": round(totals[label], 4)}
+            out["episode_totals"][label] = {"date": d.isoformat(), "cost_usd": round(episode[label], 4)}
         cfg = load_toml("pricing.toml")["search"]
         out["search_pricing_note"] = (
             "Recherches comptées à 0 $ (quota gratuit supposé)."

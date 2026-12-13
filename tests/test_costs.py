@@ -24,3 +24,28 @@ def test_cost_report_per_step_and_total():
     assert steps["research"]["cost_usd"]["today"] == 0.14  # 10 × 14 $ / 1000
     assert r["totals"]["today"]["cost_usd"] == 6.14
     assert t.total_search_queries() == 10
+
+
+def test_reused_steps_count_in_episode_total_only():
+    first = CostTracker()
+    first.add("research", "gemini-3.5-flash-lite", Usage(search_queries=10))
+    cached = first.export({"research"})
+    second = CostTracker()
+    second.import_reused(cached)
+    second.add("tts", "gemini-3.8-flash-lite-tts", Usage(output_tokens=100_000))
+    r = second.report(on=date(2026, 12, 12))
+    assert r["totals"]["today"]["cost_usd"] == 0.6  # dépensé par cette exécution
+    assert r["episode_totals"]["today"]["cost_usd"] == 0.74  # recherches du cache comprises
+    assert second.total_search_queries() == 0
+    assert second.total_search_queries(include_reused=True) == 10
+
+
+def test_rate_limiter_spaces_calls():
+    from podcast_engine.retry import RateLimiter
+
+    t = [0.0]
+    slept = []
+    lim = RateLimiter(10, clock=lambda: t[0], sleep=lambda s: slept.append(s))
+    for _ in range(3):
+        lim.wait()
+    assert slept == [6.0, 12.0]

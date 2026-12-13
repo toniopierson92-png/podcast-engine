@@ -13,6 +13,26 @@ log = logging.getLogger(__name__)
 RETRYABLE_HTTP = {408, 429, 500, 502, 503, 504}
 
 
+class RateLimiter:
+    """Espace les appels pour rester sous `per_minute` requêtes par minute (multithread)."""
+
+    def __init__(self, per_minute: float, clock=time.monotonic, sleep=time.sleep):
+        self.interval = 60.0 / per_minute if per_minute and per_minute > 0 else 0.0
+        self._next = 0.0
+        self._lock = __import__("threading").Lock()
+        self._clock, self._sleep = clock, sleep
+
+    def wait(self) -> None:
+        if not self.interval:
+            return
+        with self._lock:
+            now = self._clock()
+            start = max(now, self._next)
+            self._next = start + self.interval
+        if start > now:
+            self._sleep(start - now)
+
+
 class NonRetryableError(Exception):
     """Erreur qu'il est inutile de retenter (paramètre invalide, contenu refusé...)."""
 

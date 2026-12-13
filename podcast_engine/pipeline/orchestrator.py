@@ -57,6 +57,7 @@ def generate(params: EpisodeParams, providers: Providers, settings: Settings,
     if cached and len(cached["plan"]["questions"]) >= needed_q:
         plan = planner.InvestigationPlan(**cached["plan"])
         dossier = cached["dossier"]
+        tracker.import_reused(cached.get("costs"))
         cache_hits["dossier"] = True
         progress.info("dossier de fond trouvé en cache : aucune recherche nécessaire")
     else:
@@ -75,7 +76,8 @@ def generate(params: EpisodeParams, providers: Providers, settings: Settings,
         q = dossier["quality"]
         progress.info(f"{q['sources']} sources, {q['key_facts_well_sourced']}/{q['key_facts']} "
                       f"faits clés appuyés par 3 sources ou plus")
-        dossiers.set(dossier_key, {"plan": plan.to_dict(), "dossier": dossier},
+        dossiers.set(dossier_key, {"plan": plan.to_dict(), "dossier": dossier,
+                                   "costs": tracker.export({"plan", "research", "dossier"})},
                      ttl_days=TTL_DAYS[plan.topic_type],
                      meta={"subject": params.subject, "level": params.level})
 
@@ -91,6 +93,7 @@ def generate(params: EpisodeParams, providers: Providers, settings: Settings,
     if cached_script:
         script = Script.from_dict(cached_script["script"])
         verification = cached_script["verification"]
+        tracker.import_reused(cached_script.get("costs"))
         cache_hits["script"] = True
         progress.info("script trouvé en cache")
     else:
@@ -115,7 +118,8 @@ def generate(params: EpisodeParams, providers: Providers, settings: Settings,
         progress.info(f"{verification['claims_checked']} affirmations vérifiées, "
                       f"{verification['corrected']} corrigées, {verification['removed']} supprimées")
         warnings += script_step.enforce_voice_limits(script, [c.name for c in params.characters])
-        scripts.set(script_key, {"script": script.to_dict(), "verification": verification},
+        scripts.set(script_key, {"script": script.to_dict(), "verification": verification,
+                                 "costs": tracker.export({"script", "verify"})},
                     ttl_days=TTL_DAYS.get(plan.topic_type, 30))
 
     out_dir = _episode_dir(settings, script.title or plan.title)
@@ -164,7 +168,8 @@ def _render(out_dir: Path, script: Script, characters: list[Character], params: 
         providers.tts, script, characters, model=m["tts"], max_words=settings.tts_max_words_per_call,
         sample_rate=settings.sample_rate,
         cache_dir=settings.cache_dir / ("mock" if providers.mock else "live") / "tts",
-        scenes_dir=work / "scenes", tracker=tracker, progress=progress)
+        scenes_dir=work / "scenes", tracker=tracker, progress=progress,
+        requests_per_minute=0 if providers.mock else settings.tts_requests_per_minute)
     voice_wav = work / "voice.wav"
     voice.join_scenes(scene_wavs, voice_wav, settings.sample_rate)
 
@@ -196,6 +201,7 @@ def _render(out_dir: Path, script: Script, characters: list[Character], params: 
                     "speakers": s.distinct_speakers(), "words": s.word_count()} for s in script.scenes],
         "director_notes": voice.director_notes(characters),
         "searches": tracker.total_search_queries(),
+        "searches_including_cache": tracker.total_search_queries(include_reused=True),
         "cost": tracker.report(),
         "audio": {"loudness_target_lufs": mastering["target_lufs"], "bitrate": "128k",
                   "jingles": {"intro": bool(intro), "outro": bool(outro)},
@@ -207,10 +213,13 @@ def _render(out_dir: Path, script: Script, characters: list[Character], params: 
     voice_wav.unlink(missing_ok=True)
     shutil.rmtree(work, ignore_errors=True)
 
-    totals = report["cost"]["totals"]
+    totals = report["cost"]["episode_totals"]
+    spent = report["cost"]["totals"]["today"]["cost_usd"]
     cost_txt = f"{totals['today']['cost_usd']:.3f} $"
     if "next_pricing" in totals:
         cost_txt += f" (aux prix du {totals['next_pricing']['date']} : {totals['next_pricing']['cost_usd']:.3f} $)"
+    if abs(spent - totals["today"]["cost_usd"]) > 1e-6:
+        cost_txt += f", dont {spent:.3f} $ dépensés par cette exécution (le reste vient du cache)"
     progress.done(f"Épisode prêt : {mp3}")
     progress.info(f"durée {duration_s / 60:.1f} min pour {params.duration_min} visées ({deviation:+.0%}), "
                   f"{report['searches']} recherche(s), coût estimé {cost_txt}")

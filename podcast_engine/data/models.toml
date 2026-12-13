@@ -26,6 +26,9 @@ standard = "gemini-3.8-flash-lite-tts"
 default = "standard"
 
 [tts]
+# Limite de requêtes de voix par minute imposée par Google (palier 1 : 10/min).
+# Le moteur espace ses appels pour la respecter. 0 = pas de limite.
+requests_per_minute = 10
 # Langue imposée au modèle de voix (évite les glissements vers l'anglais).
 language_code = "fr-FR"
 # Limite de mots par appel TTS (une requête renvoie au plus ~10 min d'audio).
