@@ -124,3 +124,18 @@ def build_plan(llm: LLMProvider, subject: str, duration: int, level: str, model:
     return InvestigationPlan(title=data.get("title") or subject, topic_type=topic_type,
                              domain=domain, sensitive=bool(data.get("sensitive")), questions=questions,
                              category=category, keyword=keyword)
+
+
+def classify_subject(llm: LLMProvider, subject: str, model: str) -> dict:
+    """Détection rapide (pendant la saisie) de la catégorie et du mot-clé d'un sujet."""
+    schema = {"type": "object", "properties": {
+        "category": {"type": "string", "enum": category_ids()},
+        "keyword": {"type": "string"}}, "required": ["category", "keyword"]}
+    res = llm.generate(LLMRequest(
+        task="classify", model=model, json_schema=schema, thinking="minimal",
+        prompt=(f"Sujet de podcast : « {subject} ». Donne la catégorie la plus adaptée (« autres » si "
+                f"aucune ne convient) et un mot-clé de 1 ou 2 mots qui résume le sujet."),
+        hints={"subject": subject}))
+    data = res.data or {}
+    category = data.get("category") if data.get("category") in category_ids() else "autres"
+    return {"category": category, "keyword": (data.get("keyword") or "").strip()[:24]}

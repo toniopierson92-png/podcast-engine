@@ -72,7 +72,14 @@ def _parser() -> argparse.ArgumentParser:
     cu = sub.add_parser("create-user", help="créer un utilisateur du serveur et afficher son jeton")
     cu.add_argument("--name", required=True)
     cu.add_argument("--credits", type=int, help="crédits de départ (1 crédit = 0,01 $)")
+    cu.add_argument("--plan", choices=("decouverte", "plus", "premium"), help="formule d'abonnement")
     cu.add_argument("--data-dir", type=Path, default=Path("server_data"))
+
+    vs = sub.add_parser("voice-samples", help="générer les extraits « écouter » de chaque voix (une fois)")
+    vs.add_argument("--voice-quality", choices=VOICE_QUALITIES, default="standard")
+    vs.add_argument("--data-dir", type=Path, default=Path("server_data"))
+    vs.add_argument("--all", action="store_true", help="regénérer aussi les extraits existants")
+    vs.add_argument("--mock", action="store_true", help="faux audio, sans appel API")
     return p
 
 
@@ -96,9 +103,23 @@ def cmd_create_user(args) -> int:
     from podcast_engine.server.db import Database
 
     credits = args.credits if args.credits is not None else load_toml("server.toml")["credits"]["initial_credits"]
-    user, token = Database(args.data_dir / "podcast.db").create_user(args.name, credits)
+    plan = args.plan or load_toml("server.toml")["default"]["plan"]
+    user, token = Database(args.data_dir / "podcast.db").create_user(args.name, credits, plan)
     print(f"Utilisateur {user['name']} ({user['id']}) créé avec {user['credits']} crédits.")
     print(f"Jeton d'accès (à conserver, il ne sera plus affiché) : {token}")
+    return 0
+
+
+def cmd_voice_samples(args, settings: Settings) -> int:
+    from podcast_engine.providers.factory import build_providers
+    from podcast_engine.server.samples import generate_samples
+
+    if not args.mock and settings.backend != "vertex" and not settings.api_key:
+        raise RuntimeError("GEMINI_API_KEY est absente (ou utilisez --mock).")
+    tts = build_providers(settings, mock=args.mock).tts
+    done = generate_samples(tts, settings, args.data_dir / "voice_samples", args.voice_quality,
+                            only_missing=not args.all)
+    print(f"{len(done)} extrait(s) généré(s) dans {args.data_dir / 'voice_samples' / args.voice_quality}.")
     return 0
 
 
@@ -189,6 +210,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_serve(args, settings)
         if args.command == "create-user":
             return cmd_create_user(args)
+        if args.command == "voice-samples":
+            return cmd_voice_samples(args, settings)
         if args.command == "generate":
             return cmd_generate(args, settings)
         if args.command == "revoice":

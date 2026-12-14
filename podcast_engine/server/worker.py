@@ -17,6 +17,7 @@ from podcast_engine.models import Character, EpisodeParams
 from podcast_engine.pipeline.planner import SubjectRefused
 from podcast_engine.pipeline.voice import SceneSynthesisError
 from podcast_engine.progress import Progress
+from podcast_engine.text_utils import normalize_subject
 from podcast_engine.providers.factory import build_providers
 from podcast_engine.server.db import Database
 from podcast_engine.server.storage import Storage
@@ -32,10 +33,22 @@ def usd_to_credits(usd: float) -> int:
     return max(0, math.ceil(round(usd / credits_cfg()["credit_value_usd"], 6)))
 
 
-def estimate_credits(kind: str, duration_min: int, voice_quality: str) -> int:
+def estimate(kind: str, duration_min: int, voice_quality: str) -> dict:
+    """Coût estimé (affiché dans l'appli) et crédits réservés au lancement."""
     cfg = credits_cfg()
-    table = cfg["estimate_usd_per_minute"] if kind == "generate" else cfg["revoice_usd_per_minute"]
-    return usd_to_credits(table.get(voice_quality, max(table.values())) * duration_min)
+    if kind == "generate":
+        table = cfg["estimate_usd_per_minute"]
+        usd = cfg["estimate_base_usd"] + table.get(voice_quality, max(table.values())) * duration_min
+    else:
+        table = cfg["revoice_usd_per_minute"]
+        usd = table.get(voice_quality, max(table.values())) * duration_min
+    est = usd_to_credits(usd)
+    return {"estimated_usd": round(usd, 3), "estimated_credits": est,
+            "reserved_credits": max(est, math.ceil(est * cfg.get("reserve_margin", 1.3)))}
+
+
+def estimate_credits(kind: str, duration_min: int, voice_quality: str) -> int:
+    return estimate(kind, duration_min, voice_quality)["reserved_credits"]
 
 
 def build_characters(req: dict) -> list[Character]:
@@ -116,9 +129,18 @@ class Worker:
             charged = min(usd_to_credits(spent), job["reserved_credits"])
             eid = "ep_" + uuid.uuid4().hex[:16]
             self.storage.put_episode(eid, out_dir)
-            self.db.finish_job(jid, status="done", cost_usd=spent, charged=charged,
-                               episode={"id": eid, "title": report.get("title") or "",
-                                        "duration_s": report["duration"]["actual_s"]})
+            p = report.get("params", {})
+            title = report.get("title") or ""
+            category = report.get("category") or "autres"
+            self.db.finish_job(jid, status="done", cost_usd=spent, charged=charged, episode={
+                "id": eid, "title": title, "duration_s": report["duration"]["actual_s"],
+                "subject": p.get("subject", ""), "category": category, "keyword": report.get("keyword") or "",
+                "format": p.get("format", ""), "level": p.get("level", ""),
+                "duration_min": p.get("duration_min", 0),
+                "is_public": not job["request"].get("private", False),
+                "search_text": normalize_subject(" ".join([title, p.get("subject", ""),
+                                                           report.get("keyword") or "", category])),
+            })
             progress.done(f"Épisode prêt ({eid})")
         except SubjectRefused as exc:
             self.db.finish_job(jid, status="refused", cost_usd=None, charged=0, error=str(exc))

@@ -112,6 +112,12 @@ class MockLLM(LLMProvider):
 
     _adjust = _script
 
+    def _classify(self, req: LLMRequest) -> dict:
+        subject = req.hints.get("subject", "")
+        words = subject.split()
+        return {"category": "histoire" if "histoire" in subject.lower() else "autres",
+                "keyword": words[-1][:20] if words else ""}
+
     def _verify(self, req: LLMRequest) -> dict:
         script = req.hints["script"]
         claims = []
@@ -139,6 +145,8 @@ class MockSearch(SearchProvider):
 
 class MockTTS(TTSProvider):
     """Produit un son doux (bip) dont la durée suit le nombre de mots (≈150 mots/min)."""
+
+    is_mock = True
 
     def __init__(self, sample_rate: int = 24000, words_per_minute: int = 150, tokens_per_second: int = 25):
         self.sample_rate = sample_rate

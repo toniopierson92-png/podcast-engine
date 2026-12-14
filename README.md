@@ -78,25 +78,50 @@ pip install -e ".[server]"
 # Dans .env : GEMINI_API_KEY=... et PODCAST_ADMIN_TOKEN=<un long secret>
 python -m podcast_engine serve                 # http://127.0.0.1:8000, documentation sur /docs
 python -m podcast_engine serve --mock          # sans clé ni dépense, pour tester
-python -m podcast_engine create-user --name Tony --credits 500   # affiche le jeton d'accès
+python -m podcast_engine create-user --name Tony --credits 500 --plan premium   # affiche le jeton d'accès
+python -m podcast_engine voice-samples         # extraits « écouter » des 30 voix, une seule fois
 ```
 
 | Méthode | Chemin | Rôle |
 |---|---|---|
-| GET | `/v1/voices`, `/v1/formats` | catalogue des voix et des formats |
-| GET | `/v1/me` | crédits et historique |
-| POST | `/v1/episodes` | demander un épisode (mêmes options que la ligne de commande) |
-| GET | `/v1/jobs/{id}` | état, place dans la file, progression, coût |
-| DELETE | `/v1/jobs/{id}` | annuler une demande encore en attente |
-| GET | `/v1/episodes`, `/v1/episodes/{id}` | épisodes de l'utilisateur |
+| GET | `/v1/voices`, `/v1/voices/{nom}/sample` | catalogue des voix et extrait audio de chacune |
+| GET | `/v1/formats`, `/v1/plans`, `/v1/categories` | formats, formules d'abonnement, catégories (avec nombre d'épisodes) |
+| GET | `/v1/me` | crédits, formule, épisodes créés, temps d'écoute, historique |
+| POST | `/v1/estimate` | coût estimé d'un épisode (écran Créer) |
+| POST | `/v1/classify` | catégorie détectée pendant la saisie du sujet |
+| GET | `/v1/suggestions` | idées pour « Surprends-moi » |
+| POST | `/v1/episodes` | demander un épisode (`private: true` pour « Garder privé ») |
+| GET, DELETE | `/v1/jobs/{id}` | état et progression ; annuler une demande en attente |
+| GET | `/v1/feed?tab=feed\|abonnements\|nouveautes&category=` | feed public |
+| GET | `/v1/search?q=` | recherche ; `can_generate` propose de créer le sujet s'il n'existe pas |
+| GET | `/v1/library?tab=creations\|enregistres` | bibliothèque (avec les épisodes en cours) |
+| GET | `/v1/episodes/{id}` | fiche, personnages, chapitres |
 | GET | `/v1/episodes/{id}/audio` \| `/transcript` \| `/sources` | fichiers de l'épisode |
-| POST | `/v1/episodes/{id}/revoice` | mêmes textes, nouvelles voix |
-| POST | `/v1/admin/users`, `/v1/admin/users/{id}/credits` | administration (jeton admin) |
+| PATCH, DELETE | `/v1/episodes/{id}` | rendre public ou privé ; supprimer |
+| PUT, DELETE | `/v1/episodes/{id}/save` | enregistrer pour plus tard |
+| PUT | `/v1/episodes/{id}/progress` | position d'écoute (compte une écoute) |
+| POST | `/v1/episodes/{id}/report` | signaler un épisode |
+| POST | `/v1/episodes/{id}/revoice` | mêmes textes, nouvelles voix (auteur seulement) |
+| GET, PUT, DELETE | `/v1/users/{id}`, `/follow`, `/block` | profil, s'abonner, bloquer |
+| POST, GET | `/v1/admin/...` | utilisateurs, crédits, formules, signalements (jeton admin) |
 
 Toutes les routes `/v1` sauf les catalogues demandent `Authorization: Bearer <jeton>`.
 
-**Crédits** : 1 crédit = 0,01 $ de coût API (`podcast_engine/data/server.toml`). Une estimation
-prudente est réservée au lancement, puis le coût réel est facturé et le reste rendu. En cas
+**Formules** : Découverte (jusqu'à 10 min), Plus (30 min), Premium (1 h). Une durée hors
+formule est refusée avec le nom de la formule nécessaire. Les prix seront fixés avec le
+paiement in-app.
+
+**Feed** : les épisodes sont publics par défaut. Le classement mélange popularité et
+fraîcheur (écoutes / âge^1,5). Les épisodes privés, masqués ou d'un auteur bloqué n'y
+apparaissent jamais.
+
+**Modération** : un épisode signalé par 3 personnes différentes est masqué
+(`[moderation]` dans `server.toml`), puis rétabli ou retiré par l'administrateur.
+Bloquer un utilisateur cache tous ses épisodes et retire l'abonnement (exigé par Apple et
+Google pour les contenus créés par les utilisateurs).
+
+**Crédits** : 1 crédit = 0,01 $ de coût API (`podcast_engine/data/server.toml`). L'estimation
+(0,05 $ + 0,025 $/min en standard) majorée de 30 % est réservée au lancement, puis le coût réel est facturé et le reste rendu. En cas
 d'échec ou de refus du sujet, tout est rendu. Chaque mouvement est inscrit dans un journal.
 
 **File d'attente** : `workers = 1` par défaut, pour respecter la limite de 10 requêtes de voix
@@ -129,7 +154,7 @@ prudence, même si les 5 000 premières du mois sont gratuites (`assume_free_quo
 
 ```
 podcast_engine/
-  cli.py                 commandes generate, revoice, voices
+  cli.py                 commandes generate, revoice, voices, serve, create-user, voice-samples
   config.py              .env, modèles, chemins ; passage à Vertex AI par GEMINI_BACKEND=vertex
   characters.py          préréglages, surcharges, validation (voix du catalogue uniquement)
   costs.py               prix par date, suivi des jetons, rapport de coût
@@ -148,7 +173,9 @@ podcast_engine/
     verify.py            vérification des faits contre le dossier
     voice.py             synthèse scène par scène, consignes de style, reprise
     orchestrator.py      enchaînement generate / revoice
-  data/                  models.toml, pricing.toml, presets.toml, voices.toml
+  server/                API (app.py), base (db.py), file d'attente (worker.py), stockage, extraits de voix
+  data/                  models.toml, pricing.toml, presets.toml, voices.toml, categories.toml,
+                         server.toml, suggestions.toml
 ```
 
 Pour changer de fournisseur (par exemple Mistral Voxtral pour la voix), il suffit
@@ -156,6 +183,12 @@ d'implémenter `TTSProvider` et de l'enregistrer dans `providers/factory.py`.
 
 ### Points importants
 
+- **Formats** : conférence (une seule voix du début à la fin), duo, interview, débat, table
+  ronde ; durées de 3, 5, 10, 20, 30 et 60 minutes. Au-delà de 3 500 mots, le script est écrit
+  par lots avec un résumé de ce qui précède.
+- **Chapitres** : chaque scène a un titre court ; `report.json` → `chapters` donne leur début
+  et leur fin en secondes, pour la barre du lecteur.
+- **Catégorie** : le plan choisit une catégorie de `categories.toml` et un mot-clé.
 - **2 voix maximum par appel TTS.** Le script est découpé en scènes : intro (présentateur
   seul), présentateur + intervenant, conclusion. Un échange à trois (formats débat et table
   ronde, à partir de 10 minutes) est une courte scène générée réplique par réplique.

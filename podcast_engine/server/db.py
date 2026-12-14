@@ -59,7 +59,49 @@ CREATE TABLE IF NOT EXISTS episodes (
     duration_s REAL,
     created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS saves (
+    user_id TEXT NOT NULL, episode_id TEXT NOT NULL, created_at REAL NOT NULL,
+    PRIMARY KEY (user_id, episode_id)
+);
+CREATE TABLE IF NOT EXISTS listens (
+    user_id TEXT NOT NULL, episode_id TEXT NOT NULL,
+    position_s REAL NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0, updated_at REAL NOT NULL,
+    PRIMARY KEY (user_id, episode_id)
+);
+CREATE TABLE IF NOT EXISTS follows (
+    follower_id TEXT NOT NULL, followee_id TEXT NOT NULL, created_at REAL NOT NULL,
+    PRIMARY KEY (follower_id, followee_id)
+);
+CREATE TABLE IF NOT EXISTS blocks (
+    user_id TEXT NOT NULL, blocked_id TEXT NOT NULL, created_at REAL NOT NULL,
+    PRIMARY KEY (user_id, blocked_id)
+);
+CREATE TABLE IF NOT EXISTS reports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    episode_id TEXT NOT NULL, reporter_id TEXT NOT NULL, reason TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'open',   -- open | restored | removed
+    created_at REAL NOT NULL,
+    UNIQUE (episode_id, reporter_id)
+);
 """
+
+# Colonnes ajoutées après la première version : ajoutées aux bases existantes au démarrage.
+MIGRATIONS = {
+    "users": {"plan": "TEXT NOT NULL DEFAULT 'decouverte'"},
+    "episodes": {
+        "subject": "TEXT NOT NULL DEFAULT ''",
+        "category": "TEXT NOT NULL DEFAULT 'autres'",
+        "keyword": "TEXT NOT NULL DEFAULT ''",
+        "format": "TEXT NOT NULL DEFAULT ''",
+        "level": "TEXT NOT NULL DEFAULT ''",
+        "duration_min": "INTEGER NOT NULL DEFAULT 0",
+        "is_public": "INTEGER NOT NULL DEFAULT 1",
+        "status": "TEXT NOT NULL DEFAULT 'visible'",  # visible | hidden (signalé) | removed
+        "listens": "INTEGER NOT NULL DEFAULT 0",
+        "search_text": "TEXT NOT NULL DEFAULT ''",
+    },
+}
+
 
 
 class InsufficientCredits(Exception):
@@ -81,6 +123,12 @@ class Database:
         self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA foreign_keys=ON")
         self._conn.executescript(SCHEMA)
+        for table, cols in MIGRATIONS.items():
+            existing = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+            for col, decl in cols.items():
+                if col not in existing:
+                    self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+        self._conn.execute("CREATE INDEX IF NOT EXISTS episodes_feed ON episodes(is_public, status, created_at)")
 
     @contextmanager
     def tx(self):
@@ -104,23 +152,23 @@ class Database:
 
     # --- Utilisateurs et crédits -------------------------------------------------------
 
-    def create_user(self, name: str, credits: int) -> tuple[dict, str]:
+    def create_user(self, name: str, credits: int, plan: str = "decouverte") -> tuple[dict, str]:
         """Crée un utilisateur. Le jeton n'est renvoyé qu'ici : seule son empreinte est stockée."""
         token = "pk_" + secrets.token_urlsafe(32)
         uid = "usr_" + uuid.uuid4().hex[:16]
         now = time.time()
         with self.tx() as c:
-            c.execute("INSERT INTO users (id, name, token_hash, credits, created_at) VALUES (?,?,?,?,?)",
-                      (uid, name, hash_token(token), credits, now))
+            c.execute("INSERT INTO users (id, name, token_hash, credits, plan, created_at) VALUES (?,?,?,?,?,?)",
+                      (uid, name, hash_token(token), credits, plan, now))
             c.execute("INSERT INTO ledger (user_id, delta, reason, created_at) VALUES (?,?,?,?)",
                       (uid, credits, "crédits initiaux", now))
         return self.get_user(uid), token
 
     def get_user(self, uid: str) -> dict | None:
-        return self._one("SELECT id, name, credits, created_at FROM users WHERE id=?", (uid,))
+        return self._one("SELECT id, name, credits, plan, created_at FROM users WHERE id=?", (uid,))
 
     def user_by_token(self, token: str) -> dict | None:
-        return self._one("SELECT id, name, credits, created_at FROM users WHERE token_hash=?",
+        return self._one("SELECT id, name, credits, plan, created_at FROM users WHERE token_hash=?",
                          (hash_token(token),))
 
     def add_credits(self, uid: str, delta: int, reason: str, job_id: str | None = None) -> dict:
@@ -208,9 +256,14 @@ class Database:
             episode_id = None
             if episode:
                 episode_id = episode["id"]
-                c.execute("INSERT INTO episodes (id, user_id, job_id, title, duration_s, created_at) "
-                          "VALUES (?,?,?,?,?,?)", (episode_id, job["user_id"], jid, episode["title"],
-                                                   episode.get("duration_s"), now))
+                c.execute("INSERT INTO episodes (id, user_id, job_id, title, duration_s, created_at, subject, "
+                          "category, keyword, format, level, duration_min, is_public, search_text) "
+                          "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                          (episode_id, job["user_id"], jid, episode["title"], episode.get("duration_s"), now,
+                           episode.get("subject", ""), episode.get("category", "autres"),
+                           episode.get("keyword", ""), episode.get("format", ""), episode.get("level", ""),
+                           episode.get("duration_min", 0), 1 if episode.get("is_public", True) else 0,
+                           episode.get("search_text", "")))
             c.execute("UPDATE jobs SET status=?, cost_usd=?, charged_credits=?, episode_id=?, error=?, "
                       "finished_at=? WHERE id=?", (status, cost_usd, charged, episode_id, error, now, jid))
         return self.get_job(jid)
@@ -237,3 +290,169 @@ class Database:
     def list_episodes(self, uid: str, limit: int = 50) -> list[dict]:
         return self._all("SELECT * FROM episodes WHERE user_id=? ORDER BY created_at DESC LIMIT ?",
                          (uid, limit))
+
+    # --- Formules ----------------------------------------------------------------------
+
+    def set_plan(self, uid: str, plan: str) -> dict:
+        with self.tx() as c:
+            if c.execute("UPDATE users SET plan=? WHERE id=?", (plan, uid)).rowcount == 0:
+                raise KeyError(uid)
+        return self.get_user(uid)
+
+    # --- Feed, recherche et vie sociale ------------------------------------------------
+
+    def _visible_clause(self, viewer: str | None) -> tuple[str, list]:
+        """Épisodes publics, non masqués, hors auteurs bloqués par le lecteur."""
+        sql = "e.is_public=1 AND e.status='visible'"
+        args: list = []
+        if viewer:
+            sql += " AND e.user_id NOT IN (SELECT blocked_id FROM blocks WHERE user_id=?)"
+            args.append(viewer)
+        return sql, args
+
+    def _episode_rows(self, where: str, args: list, order: str, limit: int, offset: int,
+                      viewer: str | None) -> list[dict]:
+        sql = (
+            "SELECT e.*, u.name AS author_name, "
+            "EXISTS(SELECT 1 FROM saves s WHERE s.user_id=? AND s.episode_id=e.id) AS saved, "
+            "(SELECT position_s FROM listens l WHERE l.user_id=? AND l.episode_id=e.id) AS position_s "
+            f"FROM episodes e JOIN users u ON u.id=e.user_id WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?"
+        )
+        return self._all(sql, [viewer, viewer, *args, limit, offset])
+
+    def feed(self, viewer: str, tab: str, category: str | None, limit: int, offset: int) -> list[dict]:
+        where, args = self._visible_clause(viewer)
+        if category:
+            where += " AND e.category=?"
+            args.append(category)
+        if tab == "abonnements":
+            where += " AND e.user_id IN (SELECT followee_id FROM follows WHERE follower_id=?)"
+            args.append(viewer)
+        if tab == "feed":
+            # Popularité qui s'estompe avec le temps : écoutes / (âge en heures + 2)^1.5.
+            now = time.time()
+            rows = self._episode_rows(where, args, "e.created_at DESC", 500, 0, viewer)
+            rows.sort(key=lambda r: (r["listens"] + 1) / (((now - r["created_at"]) / 3600 + 2) ** 1.5),
+                      reverse=True)
+            return rows[offset:offset + limit]
+        return self._episode_rows(where, args, "e.created_at DESC", limit, offset, viewer)
+
+    def search(self, viewer: str, query: str, category: str | None, limit: int, offset: int) -> list[dict]:
+        where, args = self._visible_clause(viewer)
+        for word in query.split()[:6]:
+            where += " AND e.search_text LIKE ?"
+            args.append(f"%{word}%")
+        if category:
+            where += " AND e.category=?"
+            args.append(category)
+        return self._episode_rows(where, args, "e.listens DESC, e.created_at DESC", limit, offset, viewer)
+
+    def category_counts(self) -> dict[str, int]:
+        rows = self._all("SELECT category, COUNT(*) AS n FROM episodes WHERE is_public=1 AND status='visible' "
+                         "GROUP BY category")
+        return {r["category"]: r["n"] for r in rows}
+
+    def episode_for(self, eid: str, viewer: str) -> dict | None:
+        """Un épisode tel que le lecteur peut le voir : le sien, ou un épisode public visible."""
+        rows = self._episode_rows("e.id=? AND (e.user_id=? OR (e.is_public=1 AND e.status='visible' AND "
+                                  "e.user_id NOT IN (SELECT blocked_id FROM blocks WHERE user_id=?)))",
+                                  [eid, viewer, viewer], "e.created_at", 1, 0, viewer)
+        return rows[0] if rows else None
+
+    def my_episodes(self, uid: str, limit: int, offset: int) -> list[dict]:
+        return self._episode_rows("e.user_id=? AND e.status!='removed'", [uid], "e.created_at DESC",
+                                  limit, offset, uid)
+
+    def saved_episodes(self, uid: str, limit: int, offset: int) -> list[dict]:
+        where, args = self._visible_clause(uid)
+        where = f"e.id IN (SELECT episode_id FROM saves WHERE user_id=?) AND (({where}) OR e.user_id=?)"
+        return self._episode_rows(where, [uid, *args, uid], "e.created_at DESC", limit, offset, uid)
+
+    def set_public(self, eid: str, uid: str, public: bool) -> bool:
+        with self.tx() as c:
+            return c.execute("UPDATE episodes SET is_public=? WHERE id=? AND user_id=?",
+                             (1 if public else 0, eid, uid)).rowcount > 0
+
+    def delete_episode(self, eid: str, uid: str) -> bool:
+        with self.tx() as c:
+            return c.execute("UPDATE episodes SET status='removed', is_public=0 WHERE id=? AND user_id=?",
+                             (eid, uid)).rowcount > 0
+
+    def save(self, uid: str, eid: str, on: bool) -> None:
+        with self.tx() as c:
+            if on:
+                c.execute("INSERT OR IGNORE INTO saves (user_id, episode_id, created_at) VALUES (?,?,?)",
+                          (uid, eid, time.time()))
+            else:
+                c.execute("DELETE FROM saves WHERE user_id=? AND episode_id=?", (uid, eid))
+
+    def record_progress(self, uid: str, eid: str, position_s: float, completed: bool) -> None:
+        """Mémorise la position d'écoute ; la première écoute d'un autre utilisateur compte une écoute."""
+        with self.tx() as c:
+            first = c.execute("SELECT 1 FROM listens WHERE user_id=? AND episode_id=?", (uid, eid)).fetchone() is None
+            c.execute("INSERT INTO listens (user_id, episode_id, position_s, completed, updated_at) "
+                      "VALUES (?,?,?,?,?) ON CONFLICT(user_id, episode_id) DO UPDATE SET "
+                      "position_s=excluded.position_s, completed=MAX(completed, excluded.completed), "
+                      "updated_at=excluded.updated_at",
+                      (uid, eid, max(0.0, position_s), 1 if completed else 0, time.time()))
+            if first:
+                c.execute("UPDATE episodes SET listens = listens + 1 WHERE id=? AND user_id != ?", (eid, uid))
+
+    def listening_seconds(self, uid: str) -> float:
+        row = self._one("SELECT COALESCE(SUM(position_s), 0) AS s FROM listens WHERE user_id=?", (uid,))
+        return row["s"]
+
+    def follow(self, uid: str, other: str, on: bool) -> None:
+        with self.tx() as c:
+            if on:
+                c.execute("INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) VALUES (?,?,?)",
+                          (uid, other, time.time()))
+            else:
+                c.execute("DELETE FROM follows WHERE follower_id=? AND followee_id=?", (uid, other))
+
+    def block(self, uid: str, other: str, on: bool) -> None:
+        with self.tx() as c:
+            if on:
+                c.execute("INSERT OR IGNORE INTO blocks (user_id, blocked_id, created_at) VALUES (?,?,?)",
+                          (uid, other, time.time()))
+                c.execute("DELETE FROM follows WHERE follower_id=? AND followee_id=?", (uid, other))
+            else:
+                c.execute("DELETE FROM blocks WHERE user_id=? AND blocked_id=?", (uid, other))
+
+    def public_profile(self, uid: str, viewer: str) -> dict | None:
+        user = self._one("SELECT id, name, created_at FROM users WHERE id=?", (uid,))
+        if not user:
+            return None
+        stats = self._one(
+            "SELECT (SELECT COUNT(*) FROM episodes WHERE user_id=? AND is_public=1 AND status='visible') AS episodes, "
+            "(SELECT COUNT(*) FROM follows WHERE followee_id=?) AS followers, "
+            "(SELECT COUNT(*) FROM follows WHERE follower_id=?) AS following, "
+            "EXISTS(SELECT 1 FROM follows WHERE follower_id=? AND followee_id=?) AS followed_by_me, "
+            "EXISTS(SELECT 1 FROM blocks WHERE user_id=? AND blocked_id=?) AS blocked_by_me",
+            (uid, uid, uid, viewer, uid, viewer, uid))
+        return {**user, **stats}
+
+    def report(self, eid: str, reporter: str, reason: str, threshold: int) -> bool:
+        """Signale un épisode. Renvoie True si l'épisode vient d'être masqué."""
+        with self.tx() as c:
+            c.execute("INSERT OR IGNORE INTO reports (episode_id, reporter_id, reason, created_at) VALUES (?,?,?,?)",
+                      (eid, reporter, reason, time.time()))
+            n = c.execute("SELECT COUNT(*) AS n FROM reports WHERE episode_id=? AND status='open'",
+                          (eid,)).fetchone()["n"]
+            if n >= threshold:
+                return c.execute("UPDATE episodes SET status='hidden' WHERE id=? AND status='visible'",
+                                 (eid,)).rowcount > 0
+        return False
+
+    def open_reports(self) -> list[dict]:
+        return self._all(
+            "SELECT e.id AS episode_id, e.title, e.status, e.user_id, COUNT(r.id) AS reports, "
+            "GROUP_CONCAT(r.reason, ' | ') AS reasons FROM reports r JOIN episodes e ON e.id=r.episode_id "
+            "WHERE r.status='open' GROUP BY e.id ORDER BY reports DESC")
+
+    def moderate(self, eid: str, action: str) -> bool:
+        status, report_status = ("visible", "restored") if action == "restore" else ("removed", "removed")
+        with self.tx() as c:
+            ok = c.execute("UPDATE episodes SET status=? WHERE id=?", (status, eid)).rowcount > 0
+            c.execute("UPDATE reports SET status=? WHERE episode_id=? AND status='open'", (report_status, eid))
+        return ok

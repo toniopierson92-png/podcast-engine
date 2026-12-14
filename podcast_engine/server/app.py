@@ -1,8 +1,8 @@
 """API HTTP du moteur de podcasts (FastAPI).
 
 Authentification : en-tête « Authorization: Bearer <jeton> ». Le jeton administrateur
-(PODCAST_ADMIN_TOKEN) permet de créer des utilisateurs et de leur attribuer des crédits.
-La clé Gemini reste sur le serveur et n'est jamais renvoyée.
+(PODCAST_ADMIN_TOKEN) permet de créer des utilisateurs, de gérer crédits et formules, et
+de modérer. La clé Gemini reste sur le serveur et n'est jamais renvoyée.
 """
 
 from __future__ import annotations
@@ -10,25 +10,32 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import random
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, Header, HTTPException, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from podcast_engine.characters import CharacterError, voice_catalog
 from podcast_engine.config import Settings, load_toml
 from podcast_engine.models import DURATIONS, FORMATS, LEVELS, PACES, TONES, VOICE_QUALITIES
-from podcast_engine.pipeline.planner import SubjectRefused, local_screen
+from podcast_engine.pipeline.planner import SubjectRefused, category_ids, classify_subject, local_screen
 from podcast_engine.server.db import Database, InsufficientCredits
+from podcast_engine.server.samples import sample_path
 from podcast_engine.server.storage import LocalStorage, Storage
-from podcast_engine.server.worker import Worker, build_characters, estimate_credits
+from podcast_engine.server.worker import Worker, build_characters, estimate
+from podcast_engine.text_utils import normalize_subject
 
 Pace = Literal[PACES]  # type: ignore[valid-type]
 Tone = Literal[TONES]  # type: ignore[valid-type]
 Quality = Literal[VOICE_QUALITIES]  # type: ignore[valid-type]
+Duration = Literal[DURATIONS]  # type: ignore[valid-type]
+Format = Literal[FORMATS]  # type: ignore[valid-type]
+AI_LABEL = "Contenu généré par intelligence artificielle"
 
 
 class CharacterIn(BaseModel):
@@ -41,12 +48,18 @@ class CharacterIn(BaseModel):
 
 class EpisodeRequest(BaseModel):
     subject: str = Field(..., min_length=3, max_length=300)
-    duration_min: Literal[DURATIONS] = 5  # type: ignore[valid-type]
+    duration_min: Duration = 5
     level: Literal[LEVELS] = "debutant"  # type: ignore[valid-type]
-    format: Literal[FORMATS] = "duo_complice"  # type: ignore[valid-type]
+    format: Format = "interview_expert"
     characters: list[CharacterIn] | None = Field(None, max_length=3)
     pace: Pace | None = None
     tone: Tone | None = None
+    voice_quality: Quality | None = None
+    private: bool = False  # interrupteur « Garder privé » ; publié dans le feed par défaut
+
+
+class EstimateRequest(BaseModel):
+    duration_min: Duration = 5
     voice_quality: Quality | None = None
 
 
@@ -57,9 +70,27 @@ class RevoiceRequest(BaseModel):
     voice_quality: Quality | None = None
 
 
+class ClassifyRequest(BaseModel):
+    subject: str = Field(..., min_length=3, max_length=300)
+
+
+class VisibilityChange(BaseModel):
+    public: bool
+
+
+class Progress(BaseModel):
+    position_s: float = Field(..., ge=0)
+    completed: bool = False
+
+
+class ReportIn(BaseModel):
+    reason: str = Field(..., min_length=2, max_length=300)
+
+
 class NewUser(BaseModel):
     name: str = Field(..., min_length=1, max_length=80)
     credits: int | None = Field(None, ge=0)
+    plan: str | None = None
 
 
 class CreditChange(BaseModel):
@@ -67,29 +98,49 @@ class CreditChange(BaseModel):
     reason: str = Field("ajustement manuel", max_length=200)
 
 
+class PlanChange(BaseModel):
+    plan: str
+
+
+class Moderation(BaseModel):
+    action: Literal["restore", "remove"]
+
+
+def server_cfg() -> dict:
+    return load_toml("server.toml")
+
+
+def categories() -> list[dict]:
+    return load_toml("categories.toml")["categories"]
+
+
 def _job_view(db: Database, job: dict) -> dict:
-    view = {
-        "id": job["id"],
-        "kind": job["kind"],
-        "status": job["status"],
-        "request": job["request"],
-        "progress": job["progress"],
-        "queue_position": db.queue_position(job["id"]),
-        "reserved_credits": job["reserved_credits"],
-        "charged_credits": job["charged_credits"],
-        "cost_usd": job["cost_usd"],
-        "error": job["error"],
-        "episode_id": job["episode_id"],
-        "source_episode_id": job["source_episode_id"],
-        "created_at": job["created_at"],
-        "started_at": job["started_at"],
-        "finished_at": job["finished_at"],
-    }
+    view = {k: job[k] for k in ("id", "kind", "status", "request", "progress", "reserved_credits",
+                                "charged_credits", "cost_usd", "error", "episode_id", "source_episode_id",
+                                "created_at", "started_at", "finished_at")}
+    view["queue_position"] = db.queue_position(job["id"])
     if job["episode_id"]:
-        base = f"/v1/episodes/{job['episode_id']}"
-        view["links"] = {"episode": base, "audio": base + "/audio", "transcript": base + "/transcript",
-                         "sources": base + "/sources"}
+        view["links"] = _links(job["episode_id"])
     return view
+
+
+def _links(eid: str) -> dict:
+    base = f"/v1/episodes/{eid}"
+    return {"episode": base, "audio": base + "/audio", "transcript": base + "/transcript",
+            "sources": base + "/sources"}
+
+
+def _card(row: dict) -> dict:
+    """Une carte d'épisode pour le feed, la recherche et la bibliothèque."""
+    return {
+        "id": row["id"], "title": row["title"], "keyword": row["keyword"], "category": row["category"],
+        "subject": row["subject"], "format": row["format"], "level": row["level"],
+        "duration_min": row["duration_min"], "duration_s": row["duration_s"],
+        "author": {"id": row["user_id"], "name": row["author_name"]},
+        "listens": row["listens"], "saved": bool(row["saved"]), "position_s": row["position_s"],
+        "is_public": bool(row["is_public"]), "status": row["status"], "created_at": row["created_at"],
+        "ai_label": AI_LABEL, "links": _links(row["id"]),
+    }
 
 
 def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_token: str | None = None,
@@ -99,9 +150,11 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
     settings.cache_dir = data_dir / "cache"
     db = Database(data_dir / "podcast.db")
     storage = storage or LocalStorage(data_dir / "episodes")
+    samples_dir = data_dir / "voice_samples"
     worker = Worker(db, storage, settings, mock=mock, work_dir=data_dir / "work",
-                    workers=workers or load_toml("server.toml")["queue"]["workers"])
+                    workers=workers or server_cfg()["queue"]["workers"])
     admin_token = admin_token or os.environ.get("PODCAST_ADMIN_TOKEN") or None
+    plans = server_cfg()["plans"]
 
     @asynccontextmanager
     async def lifespan(_app):
@@ -111,8 +164,20 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
         if start_worker:
             worker.stop()
 
-    app = FastAPI(title="Podcast IA", version="0.2.0", lifespan=lifespan)
+    app = FastAPI(title="Podfria API", version="0.3.0", lifespan=lifespan)
     app.state.db, app.state.storage, app.state.worker = db, storage, worker
+
+    @lru_cache(maxsize=1)
+    def llm():
+        from podcast_engine.providers.factory import build_providers
+
+        return build_providers(settings, mock=mock).llm
+
+    @lru_cache(maxsize=2048)
+    def classify_cached(norm: str, subject: str) -> dict:
+        return classify_subject(llm(), subject, settings.models["plan"])
+
+    # --- Authentification -------------------------------------------------------------
 
     def bearer(authorization: str | None = Header(None)) -> str:
         if not authorization or not authorization.lower().startswith("bearer "):
@@ -135,23 +200,43 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Tâche introuvable.")
         return job
 
-    def own_episode(eid: str, user: dict) -> dict:
-        ep = db.get_episode(eid)
-        if not ep or ep["user_id"] != user["id"] or not storage.exists(eid):
+    def visible_episode(eid: str, user: dict) -> dict:
+        row = db.episode_for(eid, user["id"])
+        if not row or row["status"] == "removed" or not storage.exists(eid):
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Épisode introuvable.")
-        return ep
+        return row
+
+    def own_episode(eid: str, user: dict) -> dict:
+        row = visible_episode(eid, user)
+        if row["user_id"] != user["id"]:
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "Seul l'auteur peut faire cela.")
+        return row
+
+    def check_plan(user: dict, duration: int) -> None:
+        plan = plans.get(user.get("plan") or "decouverte", {})
+        if duration > plan.get("max_duration_min", 10):
+            best = next((k for k, p in plans.items() if p["max_duration_min"] >= duration), None)
+            raise HTTPException(status.HTTP_403_FORBIDDEN,
+                                f"La durée de {duration} min demande la formule « {plans[best]['label']} »."
+                                if best else "Durée non disponible.")
 
     def submit(user: dict, kind: str, request: dict, duration: int, quality: str,
                source: str | None = None) -> dict:
-        reserve = estimate_credits(kind, duration, quality)
+        est = estimate(kind, duration, quality)
         try:
-            job = db.create_job(user["id"], kind, request, reserve, source_episode_id=source)
+            job = db.create_job(user["id"], kind, request, est["reserved_credits"], source_episode_id=source)
         except InsufficientCredits:
             raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED,
-                                f"Crédits insuffisants : {reserve} nécessaires, {user['credits']} disponibles.")
-        return _job_view(db, job)
+                                f"Crédits insuffisants : {est['reserved_credits']} nécessaires, "
+                                f"{user['credits']} disponibles.")
+        return {**_job_view(db, job), "estimated_credits": est["estimated_credits"]}
 
-    # --- Public ---------------------------------------------------------------------
+    def clean_characters(req: dict) -> dict:
+        if req.get("characters"):
+            req["characters"] = [{k: v for k, v in c.items() if v is not None} for c in req["characters"]]
+        return req
+
+    # --- Public -------------------------------------------------------------------------
 
     @app.get("/health")
     def health():
@@ -159,25 +244,71 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
 
     @app.get("/v1/voices")
     def voices():
-        return list(voice_catalog().values())
+        out = []
+        for v in voice_catalog().values():
+            has = sample_path(samples_dir, v["name"], "standard").exists()
+            out.append({**v, "sample": f"/v1/voices/{v['name']}/sample" if has else None})
+        return out
+
+    @app.get("/v1/voices/{name}/sample")
+    def voice_sample(name: str, quality: Quality = "standard"):
+        if name.lower() not in voice_catalog():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Voix inconnue.")
+        path = sample_path(samples_dir, voice_catalog()[name.lower()]["name"], quality)
+        if not path.exists():
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Extrait pas encore généré.")
+        return FileResponse(path, media_type="audio/mpeg")
 
     @app.get("/v1/formats")
     def formats():
-        return [{"id": k, "label": p["label"], "description": p["writing"], "characters": p["characters"]}
-                for k, p in load_toml("presets.toml").items()]
+        return [{"id": k, "label": p["label"], "description": p["writing"], "characters": p["characters"],
+                 "voices": len(p["characters"])} for k, p in load_toml("presets.toml").items()]
 
-    # --- Utilisateur ----------------------------------------------------------------
+    @app.get("/v1/plans")
+    def list_plans():
+        return [{"id": k, **p} for k, p in plans.items()]
+
+    @app.get("/v1/categories")
+    def list_categories():
+        counts = db.category_counts()
+        return [{**c, "episodes": counts.get(c["id"], 0)} for c in categories()]
+
+    # --- Création -----------------------------------------------------------------------
 
     @app.get("/v1/me")
     def me(user: dict = Depends(current_user)):
-        return {**user, "ledger": db.ledger(user["id"], 20)}
+        created = len(db.my_episodes(user["id"], 10_000, 0))
+        return {**user, "plan_details": plans.get(user["plan"]), "episodes_created": created,
+                "listening_seconds": round(db.listening_seconds(user["id"])), "ledger": db.ledger(user["id"], 20)}
+
+    @app.post("/v1/estimate")
+    def estimate_cost(body: EstimateRequest, user: dict = Depends(current_user)):
+        quality = body.voice_quality or settings.default_voice_quality
+        est = estimate("generate", body.duration_min, quality)
+        plan = plans.get(user["plan"], {})
+        return {**est, "allowed_by_plan": body.duration_min <= plan.get("max_duration_min", 10),
+                "enough_credits": user["credits"] >= est["reserved_credits"]}
+
+    @app.post("/v1/classify")
+    def classify(body: ClassifyRequest, user: dict = Depends(current_user)):
+        """Catégorie détectée pendant la saisie du sujet (appel très court, mis en cache)."""
+        try:
+            local_screen(body.subject)
+        except SubjectRefused as exc:
+            raise HTTPException(422, f"Sujet refusé : {exc}")
+        return classify_cached(normalize_subject(body.subject), body.subject.strip())
+
+    @app.get("/v1/suggestions")
+    def suggestions(category: str | None = None, n: int = Query(3, ge=1, le=10)):
+        """Idées pour le bouton « Surprends-moi »."""
+        ideas = load_toml("suggestions.toml")["ideas"]
+        pool = ideas.get(category, []) if category else [i for v in ideas.values() for i in v]
+        return random.sample(pool, min(n, len(pool)))
 
     @app.post("/v1/episodes", status_code=status.HTTP_202_ACCEPTED)
     def create_episode(body: EpisodeRequest, user: dict = Depends(current_user)):
-        req = body.model_dump()
+        req = clean_characters(body.model_dump())
         req["subject"] = req["subject"].strip()
-        if req["characters"]:
-            req["characters"] = [{k: v for k, v in c.items() if v is not None} for c in req["characters"]]
         try:
             local_screen(req["subject"])
             build_characters(req)  # validation immédiate (voix, rôles, présentateur...)
@@ -185,6 +316,7 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
             raise HTTPException(422, f"Sujet refusé : {exc}")
         except CharacterError as exc:
             raise HTTPException(422, f"Personnages invalides : {exc}")
+        check_plan(user, req["duration_min"])
         quality = req["voice_quality"] or settings.default_voice_quality
         return submit(user, "generate", req, req["duration_min"], quality)
 
@@ -203,51 +335,146 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
             raise HTTPException(status.HTTP_409_CONFLICT, "Seule une tâche en attente peut être annulée.")
         return _job_view(db, db.get_job(jid))
 
-    @app.get("/v1/episodes")
-    def list_episodes(user: dict = Depends(current_user)):
-        return db.list_episodes(user["id"])
+    # --- Feed, recherche, bibliothèque ---------------------------------------------------
+
+    @app.get("/v1/feed")
+    def feed(tab: Literal["feed", "abonnements", "nouveautes"] = "feed", category: str | None = None,
+             limit: int = Query(20, ge=1, le=50), offset: int = Query(0, ge=0),
+             user: dict = Depends(current_user)):
+        return [_card(r) for r in db.feed(user["id"], tab, category, limit, offset)]
+
+    @app.get("/v1/search")
+    def search(q: str = Query("", max_length=200), category: str | None = None,
+               limit: int = Query(20, ge=1, le=50), offset: int = Query(0, ge=0),
+               user: dict = Depends(current_user)):
+        if category and category not in category_ids():
+            raise HTTPException(422, "Catégorie inconnue.")
+        rows = db.search(user["id"], normalize_subject(q), category, limit, offset)
+        # Si personne n'a encore traité le sujet, l'appli propose « Générer ».
+        return {"results": [_card(r) for r in rows], "can_generate": bool(q.strip()) and not rows and offset == 0}
+
+    @app.get("/v1/library")
+    def library(tab: Literal["creations", "enregistres"] = "creations",
+                limit: int = Query(20, ge=1, le=50), offset: int = Query(0, ge=0),
+                user: dict = Depends(current_user)):
+        rows = (db.my_episodes(user["id"], limit, offset) if tab == "creations"
+                else db.saved_episodes(user["id"], limit, offset))
+        pending = [_job_view(db, j) for j in db.list_jobs(user["id"], 20)
+                   if j["status"] in ("queued", "running")] if tab == "creations" and offset == 0 else []
+        return {"pending": pending, "episodes": [_card(r) for r in rows]}
+
+    # --- Épisode ------------------------------------------------------------------------
 
     @app.get("/v1/episodes/{eid}")
     def get_episode(eid: str, user: dict = Depends(current_user)):
-        ep = own_episode(eid, user)
+        row = visible_episode(eid, user)
         report = json.loads(storage.local_path(eid, "report.json").read_text(encoding="utf-8"))
-        return {**ep, "params": report.get("params"), "duration": report.get("duration"),
-                "scenes": report.get("scenes"), "verification": report.get("verification"),
-                "ai_label": report.get("audio", {}).get("ai_label")}
+        return {**_card(row), "characters": report.get("params", {}).get("characters"),
+                "chapters": report.get("chapters", []), "duration": report.get("duration"),
+                "verification": {k: v for k, v in (report.get("verification") or {}).items() if k != "details"}}
 
     @app.get("/v1/episodes/{eid}/audio")
     def get_audio(eid: str, user: dict = Depends(current_user)):
-        own_episode(eid, user)
+        visible_episode(eid, user)
         return FileResponse(storage.local_path(eid, "episode.mp3"), media_type="audio/mpeg",
                             filename=f"{eid}.mp3")
 
     @app.get("/v1/episodes/{eid}/transcript")
     def get_transcript(eid: str, user: dict = Depends(current_user)):
-        own_episode(eid, user)
+        visible_episode(eid, user)
         return FileResponse(storage.local_path(eid, "transcript.md"), media_type="text/markdown; charset=utf-8")
 
     @app.get("/v1/episodes/{eid}/sources")
     def get_sources(eid: str, user: dict = Depends(current_user)):
+        visible_episode(eid, user)
+        data = json.loads(storage.local_path(eid, "sources.json").read_text(encoding="utf-8"))
+        dossier = data.get("dossier", {})
+        return {"sources": dossier.get("sources", []), "summary": dossier.get("summary"),
+                "quality": dossier.get("quality")}
+
+    @app.patch("/v1/episodes/{eid}")
+    def set_visibility(eid: str, body: VisibilityChange, user: dict = Depends(current_user)):
         own_episode(eid, user)
-        return json.loads(storage.local_path(eid, "sources.json").read_text(encoding="utf-8"))
+        db.set_public(eid, user["id"], body.public)
+        return _card(db.episode_for(eid, user["id"]))
+
+    @app.delete("/v1/episodes/{eid}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_episode(eid: str, user: dict = Depends(current_user)):
+        own_episode(eid, user)
+        db.delete_episode(eid, user["id"])
+
+    @app.put("/v1/episodes/{eid}/save", status_code=status.HTTP_204_NO_CONTENT)
+    def save(eid: str, user: dict = Depends(current_user)):
+        visible_episode(eid, user)
+        db.save(user["id"], eid, True)
+
+    @app.delete("/v1/episodes/{eid}/save", status_code=status.HTTP_204_NO_CONTENT)
+    def unsave(eid: str, user: dict = Depends(current_user)):
+        db.save(user["id"], eid, False)
+
+    @app.put("/v1/episodes/{eid}/progress", status_code=status.HTTP_204_NO_CONTENT)
+    def progress(eid: str, body: Progress, user: dict = Depends(current_user)):
+        visible_episode(eid, user)
+        db.record_progress(user["id"], eid, body.position_s, body.completed)
+
+    @app.post("/v1/episodes/{eid}/report", status_code=status.HTTP_202_ACCEPTED)
+    def report_episode(eid: str, body: ReportIn, user: dict = Depends(current_user)):
+        row = visible_episode(eid, user)
+        if row["user_id"] == user["id"]:
+            raise HTTPException(status.HTTP_409_CONFLICT, "Impossible de signaler son propre épisode.")
+        hidden = db.report(eid, user["id"], body.reason, server_cfg()["moderation"]["hide_after_reports"])
+        return {"reported": True, "hidden": hidden}
 
     @app.post("/v1/episodes/{eid}/revoice", status_code=status.HTTP_202_ACCEPTED)
     def revoice_episode(eid: str, body: RevoiceRequest, user: dict = Depends(current_user)):
-        ep = own_episode(eid, user)
-        req = body.model_dump()
-        if req["characters"]:
-            req["characters"] = [{k: v for k, v in c.items() if v is not None} for c in req["characters"]]
+        row = own_episode(eid, user)
+        req = clean_characters(body.model_dump())
         params = json.loads(storage.local_path(eid, "params.json").read_text(encoding="utf-8"))
         quality = req["voice_quality"] or params.get("voice_quality") or settings.default_voice_quality
-        minutes = max(1, round((ep.get("duration_s") or params["duration_min"] * 60) / 60))
+        minutes = max(1, round((row.get("duration_s") or params["duration_min"] * 60) / 60))
+        req["private"] = not row["is_public"]
         return submit(user, "revoice", req, minutes, quality, source=eid)
 
-    # --- Administration ---------------------------------------------------------------
+    # --- Créateurs ----------------------------------------------------------------------
+
+    @app.get("/v1/users/{uid}")
+    def profile(uid: str, user: dict = Depends(current_user)):
+        prof = db.public_profile(uid, user["id"])
+        if not prof:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Utilisateur introuvable.")
+        return prof
+
+    def _other(uid: str, user: dict) -> None:
+        if uid == user["id"] or not db.get_user(uid):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Utilisateur introuvable.")
+
+    @app.put("/v1/users/{uid}/follow", status_code=status.HTTP_204_NO_CONTENT)
+    def follow(uid: str, user: dict = Depends(current_user)):
+        _other(uid, user)
+        db.follow(user["id"], uid, True)
+
+    @app.delete("/v1/users/{uid}/follow", status_code=status.HTTP_204_NO_CONTENT)
+    def unfollow(uid: str, user: dict = Depends(current_user)):
+        db.follow(user["id"], uid, False)
+
+    @app.put("/v1/users/{uid}/block", status_code=status.HTTP_204_NO_CONTENT)
+    def block(uid: str, user: dict = Depends(current_user)):
+        _other(uid, user)
+        db.block(user["id"], uid, True)
+
+    @app.delete("/v1/users/{uid}/block", status_code=status.HTTP_204_NO_CONTENT)
+    def unblock(uid: str, user: dict = Depends(current_user)):
+        db.block(user["id"], uid, False)
+
+    # --- Administration -----------------------------------------------------------------
 
     @app.post("/v1/admin/users", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_admin)])
     def admin_create_user(body: NewUser):
-        credits = body.credits if body.credits is not None else load_toml("server.toml")["credits"]["initial_credits"]
-        user, token = db.create_user(body.name, credits)
+        credits = body.credits if body.credits is not None else server_cfg()["credits"]["initial_credits"]
+        plan = body.plan or server_cfg()["default"]["plan"]
+        if plan not in plans:
+            raise HTTPException(422, "Formule inconnue.")
+        user, token = db.create_user(body.name, credits, plan)
         return {**user, "token": token, "note": "Conservez ce jeton : il ne sera plus affiché."}
 
     @app.post("/v1/admin/users/{uid}/credits", dependencies=[Depends(require_admin)])
@@ -256,5 +483,24 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
             return db.add_credits(uid, body.delta, body.reason)
         except KeyError:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Utilisateur introuvable.")
+
+    @app.post("/v1/admin/users/{uid}/plan", dependencies=[Depends(require_admin)])
+    def admin_plan(uid: str, body: PlanChange):
+        if body.plan not in plans:
+            raise HTTPException(422, "Formule inconnue.")
+        try:
+            return db.set_plan(uid, body.plan)
+        except KeyError:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Utilisateur introuvable.")
+
+    @app.get("/v1/admin/reports", dependencies=[Depends(require_admin)])
+    def admin_reports():
+        return db.open_reports()
+
+    @app.post("/v1/admin/episodes/{eid}/moderate", dependencies=[Depends(require_admin)])
+    def admin_moderate(eid: str, body: Moderation):
+        if not db.moderate(eid, body.action):
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "Épisode introuvable.")
+        return {"episode_id": eid, "action": body.action}
 
     return app
