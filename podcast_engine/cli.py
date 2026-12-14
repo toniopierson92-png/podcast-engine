@@ -79,6 +79,7 @@ def _parser() -> argparse.ArgumentParser:
     ie.add_argument("episode_dirs", nargs="+", type=Path)
     ie.add_argument("--user-id", required=True, help="auteur des épisodes (identifiant usr_...)")
     ie.add_argument("--data-dir", type=Path, default=Path("server_data"))
+    ie.add_argument("--include-mock", action="store_true", help="importer aussi les épisodes simulés (--mock)")
 
     fb = sub.add_parser("feedback", help="lire les remarques notées dans l'appli bêta")
     fb.add_argument("--data-dir", type=Path, default=Path("server_data"))
@@ -140,6 +141,12 @@ def cmd_import_episodes(args) -> int:
             print(f"ignoré (pas d'épisode complet) : {d}")
             continue
         report = json.loads((d / "report.json").read_text(encoding="utf-8"))
+        if report.get("mock") and not args.include_mock:
+            print(f"ignoré (épisode simulé, sans vraie voix) : {d}")
+            continue
+        if not report.get("title") or "params" not in report:
+            print(f"ignoré (pas un épisode) : {d}")
+            continue
         eid = "ep_" + uuid.uuid4().hex[:16]
         storage.put_episode(eid, d)
         db.import_episode(args.user_id, {**episode_from_report(eid, report, {}),

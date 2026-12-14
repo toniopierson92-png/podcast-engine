@@ -34,15 +34,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true }).catch(() => {});
   }, []);
 
-  // Reprise à la position mémorisée dès que le fichier est chargé.
+  // Reprise à la position mémorisée dès que le nouveau fichier est chargé. La durée change à chaque
+  // fichier, même quand isLoaded reste vrai d'un épisode à l'autre : elle sert de déclencheur.
   useEffect(() => {
-    if (status.isLoaded && pendingSeek.current !== null) {
+    if (status.isLoaded && status.duration > 0 && pendingSeek.current !== null) {
       const at = pendingSeek.current;
       pendingSeek.current = null;
       if (at > 1) player.seekTo(at);
-      player.play();
     }
-  }, [status.isLoaded, player]);
+  }, [status.isLoaded, status.duration, player]);
 
   // Position d'écoute envoyée au serveur toutes les 15 secondes et en fin d'épisode.
   useEffect(() => {
@@ -69,6 +69,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       pendingSeek.current = startAt ?? ep.position_s ?? 0;
       player.replace({ uri: url(`/v1/episodes/${ep.id}/audio`), headers: authHeaders, name: ep.title });
       player.setPlaybackRate(rate);
+      // Lecture demandée tout de suite : elle démarre dès que le fichier est prêt.
+      player.play();
     },
     [episode, player, status.playing, url, authHeaders, rate],
   );

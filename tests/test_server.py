@@ -387,6 +387,18 @@ def test_feedback_and_import(episode, tmp_path):
     assert fb[0]["text"] == "voix trop rapide" and fb[0]["episode_title"]
     # Réimporter le dossier d'un épisode existant l'ajoute au feed.
     src = app.state.storage.local_path(eid)
-    assert main(["import-episodes", str(src), "--user-id", owner["id"],
-                 "--data-dir", str(tmp_path / "data")]) == 0
+    args = ["import-episodes", str(src), "--user-id", owner["id"], "--data-dir", str(tmp_path / "data")]
+    # Un épisode simulé n'est importé que sur demande.
+    assert main(args) == 0
+    assert len(client.get("/v1/library", headers=h).json()["episodes"]) == 1
+    assert main(args + ["--include-mock"]) == 0
     assert len(client.get("/v1/library", headers=h).json()["episodes"]) == 2
+
+
+def test_cover_keyword_fallback():
+    from podcast_engine.server.worker import cover_keyword, episode_from_report
+
+    assert cover_keyword("Pourquoi le ciel est bleu ?") in ("Ciel", "Bleu")
+    assert cover_keyword("La chute de Constantinople") == "Constantinople"
+    report = {"title": "Les volcans", "params": {"subject": "les volcans"}, "duration": {"actual_s": 60}}
+    assert episode_from_report("ep_x", report, {})["keyword"] == "Volcans"

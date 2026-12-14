@@ -17,7 +17,7 @@ from podcast_engine.models import Character, EpisodeParams
 from podcast_engine.pipeline.planner import SubjectRefused
 from podcast_engine.pipeline.voice import SceneSynthesisError
 from podcast_engine.progress import Progress
-from podcast_engine.text_utils import normalize_subject
+from podcast_engine.text_utils import STOPWORDS, normalize_subject
 from podcast_engine.providers.factory import build_providers
 from podcast_engine.server.db import Database
 from podcast_engine.server.storage import Storage
@@ -52,18 +52,29 @@ def estimate(kind: str, duration_min: int, voice_quality: str) -> dict:
     return {"tokens": tokens_for(kind, duration_min, voice_quality), "estimated_usd": round(usd, 3)}
 
 
+def cover_keyword(text: str) -> str:
+    """Repli quand le moteur n'a pas donné de mot-clé : le mot le plus long du sujet, sans article."""
+    words = [w.strip(".,;:!?«»\"'()") for w in text.split()]
+    words = [w for w in words if len(w) >= 3 and normalize_subject(w) not in STOPWORDS]
+    if not words:
+        return ""
+    best = max(words, key=len)
+    return best[:1].upper() + best[1:].lower()
+
+
 def episode_from_report(eid: str, report: dict, request: dict) -> dict:
     """Fiche d'épisode (feed, recherche, bibliothèque) tirée du rapport du moteur."""
     p = report.get("params", {})
     title = report.get("title") or ""
     category = report.get("category") or "autres"
+    keyword = report.get("keyword") or cover_keyword(p.get("subject", "") or title)
     return {
         "id": eid, "title": title, "duration_s": report["duration"]["actual_s"],
-        "subject": p.get("subject", ""), "category": category, "keyword": report.get("keyword") or "",
+        "subject": p.get("subject", ""), "category": category, "keyword": keyword,
         "format": p.get("format", ""), "level": p.get("level", ""),
         "duration_min": p.get("duration_min", 0),
         "is_public": not request.get("private", False),
-        "search_text": normalize_subject(" ".join([title, p.get("subject", ""), report.get("keyword") or "",
+        "search_text": normalize_subject(" ".join([title, p.get("subject", ""), keyword,
                                                    category, *request.get("concepts", [])])),
         "topic_type": "actualite" if request.get("news") else "standard",
     }

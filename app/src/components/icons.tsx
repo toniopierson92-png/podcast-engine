@@ -1,5 +1,5 @@
 // Icônes au trait (pas d'emoji), comme dans la maquette.
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import { C } from '@/lib/theme';
 
@@ -36,11 +36,17 @@ export const Close = ({ size = 20, color = C.text }: P) => (
 export const ChevronDown = ({ size = 20, color = C.text }: P) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><Path d="m6 9 6 6 6-6" /></Svg>
 );
+// « 15 » en vrai texte : les chiffres dessinés au trait étaient illisibles en petit.
+const Fifteen = ({ color }: { color: string }) => (
+  <SvgText x={12} y={15.2} fill={color} stroke="none" fontSize={8.5} fontWeight="700" textAnchor="middle">
+    15
+  </SvgText>
+);
 export const Back15 = ({ size = 26, color = C.text }: P) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" {...stroke(color)}><Path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" /><Path d="M11 10v5M14 10h2.5v1.5H14v2h2.5" /></Svg>
+  <Svg width={size} height={size} viewBox="0 0 24 24" {...stroke(color)}><Path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4" /><Fifteen color={color} /></Svg>
 );
 export const Fwd15 = ({ size = 26, color = C.text }: P) => (
-  <Svg width={size} height={size} viewBox="0 0 24 24" {...stroke(color)}><Path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4" /><Path d="M9 10v5M12 10h2.5v1.5H12v2h2.5" /></Svg>
+  <Svg width={size} height={size} viewBox="0 0 24 24" {...stroke(color)}><Path d="M20 12a8 8 0 1 1-2.4-5.7M20 4v4h-4" /><Fifteen color={color} /></Svg>
 );
 export const Note = ({ size = 20, color = C.text }: P) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" {...stroke(color)}><Path d="M4 20h4L19 9l-4-4L4 16z" /><Path d="m13 7 4 4" /></Svg>
