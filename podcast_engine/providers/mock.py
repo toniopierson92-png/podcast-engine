@@ -115,8 +115,15 @@ class MockLLM(LLMProvider):
     def _classify(self, req: LLMRequest) -> dict:
         subject = req.hints.get("subject", "")
         words = subject.split()
+        from podcast_engine.text_utils import topic_words
+
+        # Imite un vrai modèle : « ciel » fait penser à « couleur », « bleu » et « lumière ».
+        concepts = sorted(topic_words(subject))
+        if "ciel" in concepts:
+            concepts = sorted(set(concepts) | {"couleur", "bleu", "lumiere"})
         return {"category": "histoire" if "histoire" in subject.lower() else "autres",
-                "keyword": words[-1][:20] if words else ""}
+                "keyword": words[-1][:20] if words else "", "concepts": concepts,
+                "news": "actualite" in subject.lower()}
 
     def _verify(self, req: LLMRequest) -> dict:
         script = req.hints["script"]

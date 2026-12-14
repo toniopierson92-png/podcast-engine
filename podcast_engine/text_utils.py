@@ -51,3 +51,24 @@ def normalize_subject(subject: str) -> str:
 
 def slugify(text: str, max_len: int = 50) -> str:
     return normalize_subject(text).replace(" ", "-")[:max_len].strip("-") or "episode"
+
+
+# Mots vides ignorés pour comparer deux sujets (déjà normalisés : minuscules, sans accents).
+STOPWORDS = set("""
+a au aux avec ce ces cette c comment d dans de des du elle elles en est et etre il ils
+j l la le les leur leurs lui m ma mais me mes moi mon n ne nos notre nous on ou par pas
+plus pour pourquoi qu quand que quel quelle quelles quels qui quoi s sa sans se ses si son
+sont sur t ta te tes toi ton tu un une vos votre vous y faire fait font peut peuvent tout
+tous toute toutes tres entre vers chez sous apres avant depuis
+""".split())
+
+
+def topic_words(text: str) -> set[str]:
+    """Mots significatifs d'un sujet, pour repérer un sujet déjà traité."""
+    words = set()
+    for w in normalize_subject(text).split():
+        if len(w) < 3 or w in STOPWORDS:
+            continue
+        # Pluriels simples : « volcans » = « volcan ».
+        words.add(w[:-1] if len(w) > 4 and w.endswith(("s", "x")) else w)
+    return words

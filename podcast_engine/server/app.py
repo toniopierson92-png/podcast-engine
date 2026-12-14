@@ -8,6 +8,7 @@ de modérer. La clé Gemini reste sur le serveur et n'est jamais renvoyée.
 from __future__ import annotations
 
 import hmac
+import logging
 import json
 import os
 import random
@@ -17,7 +18,7 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from podcast_engine.characters import CharacterError, voice_catalog
@@ -28,13 +29,14 @@ from podcast_engine.server.db import Database, InsufficientCredits
 from podcast_engine.server.samples import sample_path
 from podcast_engine.server.storage import LocalStorage, Storage
 from podcast_engine.server.worker import Worker, build_characters, estimate
-from podcast_engine.text_utils import normalize_subject
+from podcast_engine.text_utils import normalize_subject, topic_words
 
 Pace = Literal[PACES]  # type: ignore[valid-type]
 Tone = Literal[TONES]  # type: ignore[valid-type]
 Quality = Literal[VOICE_QUALITIES]  # type: ignore[valid-type]
 Duration = Literal[DURATIONS]  # type: ignore[valid-type]
 Format = Literal[FORMATS]  # type: ignore[valid-type]
+log = logging.getLogger(__name__)
 AI_LABEL = "Contenu généré par intelligence artificielle"
 
 
@@ -56,6 +58,8 @@ class EpisodeRequest(BaseModel):
     tone: Tone | None = None
     voice_quality: Quality | None = None
     private: bool = False  # interrupteur « Garder privé » ; publié dans le feed par défaut
+    # « Créer ma version » : créer même si un épisode existant traite déjà le sujet.
+    force: bool = False
 
 
 class EstimateRequest(BaseModel):
@@ -89,11 +93,11 @@ class ReportIn(BaseModel):
 
 class NewUser(BaseModel):
     name: str = Field(..., min_length=1, max_length=80)
-    credits: int | None = Field(None, ge=0)
+    tokens: int | None = Field(None, ge=0)
     plan: str | None = None
 
 
-class CreditChange(BaseModel):
+class TokenChange(BaseModel):
     delta: int
     reason: str = Field("ajustement manuel", max_length=200)
 
@@ -115,9 +119,10 @@ def categories() -> list[dict]:
 
 
 def _job_view(db: Database, job: dict) -> dict:
-    view = {k: job[k] for k in ("id", "kind", "status", "request", "progress", "reserved_credits",
-                                "charged_credits", "cost_usd", "error", "episode_id", "source_episode_id",
-                                "created_at", "started_at", "finished_at")}
+    view = {k: job[k] for k in ("id", "kind", "status", "request", "progress", "error", "episode_id",
+                                "source_episode_id", "created_at", "started_at", "finished_at")}
+    view["tokens"] = job["reserved_credits"]
+    view["charged_tokens"] = job["charged_credits"]
     view["queue_position"] = db.queue_position(job["id"])
     if job["episode_id"]:
         view["links"] = _links(job["episode_id"])
@@ -184,11 +189,44 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Jeton d'accès manquant.")
         return authorization.split(" ", 1)[1].strip()
 
+    def plan_of(user: dict) -> dict:
+        return plans.get(user.get("plan")) or plans[server_cfg()["default"]["plan"]]
+
     def current_user(token: str = Depends(bearer)) -> dict:
         user = db.user_by_token(token)
         if not user:
             raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Jeton d'accès invalide.")
-        return user
+        return db.refresh_monthly(user["id"], plan_of(user)["monthly_tokens"])
+
+    def wallet(user: dict) -> dict:
+        """Jetons de l'utilisateur, tels qu'affichés dans l'appli."""
+        y, m = map(int, user["tokens_month"].split("-")) if user["tokens_month"] else (0, 0)
+        renews = f"{y + m // 12:04d}-{m % 12 + 1:02d}-01" if y else None
+        return {"total": user["monthly_tokens"] + user["credits"], "monthly": user["monthly_tokens"],
+                "extra": user["credits"], "monthly_allowance": plan_of(user)["monthly_tokens"],
+                "renews_on": renews, "minutes_per_token": server_cfg()["tokens"]["minutes_per_token"]}
+
+    def public_user(user: dict) -> dict:
+        return {"id": user["id"], "name": user["name"], "plan": user["plan"], "created_at": user["created_at"],
+                "tokens": wallet(user)}
+
+    def similar_to(subject: str, user: dict, info: dict | None) -> list[dict]:
+        """Épisodes publics existants sur le même sujet (proposés avant de créer)."""
+        cfg = server_cfg()["similar"]
+        words = topic_words(subject)
+        if info:
+            words |= topic_words(" ".join(info.get("concepts", [])))
+        rows = db.similar(user["id"], words, min_score=cfg["min_score"], limit=cfg["limit"],
+                          max_age_s=cfg["max_age_days"] * 86400, news_max_age_s=cfg["news_max_age_days"] * 86400,
+                          query_is_news=bool(info and info.get("news")))
+        return [{**_card(r), "score": r["score"]} for r in rows]
+
+    def classify_safe(subject: str) -> dict | None:
+        try:
+            return classify_cached(normalize_subject(subject), subject.strip())
+        except Exception:  # noqa: BLE001 — la détection est un confort : jamais bloquante
+            log.warning("Classement du sujet indisponible.")
+            return None
 
     def require_admin(token: str = Depends(bearer)) -> None:
         if not admin_token or not hmac.compare_digest(token, admin_token):
@@ -212,24 +250,27 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Seul l'auteur peut faire cela.")
         return row
 
-    def check_plan(user: dict, duration: int) -> None:
-        plan = plans.get(user.get("plan") or "decouverte", {})
-        if duration > plan.get("max_duration_min", 10):
+    def check_plan(user: dict, duration: int, quality: str) -> None:
+        plan = plan_of(user)
+        if duration > plan["max_duration_min"]:
             best = next((k for k, p in plans.items() if p["max_duration_min"] >= duration), None)
             raise HTTPException(status.HTTP_403_FORBIDDEN,
                                 f"La durée de {duration} min demande la formule « {plans[best]['label']} »."
                                 if best else "Durée non disponible.")
+        if quality == "premium" and not plan.get("premium_voice"):
+            best = next((p["label"] for p in plans.values() if p.get("premium_voice")), "Premium")
+            raise HTTPException(status.HTTP_403_FORBIDDEN, f"La voix premium demande la formule « {best} ».")
 
     def submit(user: dict, kind: str, request: dict, duration: int, quality: str,
                source: str | None = None) -> dict:
         est = estimate(kind, duration, quality)
         try:
-            job = db.create_job(user["id"], kind, request, est["reserved_credits"], source_episode_id=source)
+            job = db.create_job(user["id"], kind, request, est["tokens"], source_episode_id=source)
         except InsufficientCredits:
+            have = user["monthly_tokens"] + user["credits"]
             raise HTTPException(status.HTTP_402_PAYMENT_REQUIRED,
-                                f"Crédits insuffisants : {est['reserved_credits']} nécessaires, "
-                                f"{user['credits']} disponibles.")
-        return {**_job_view(db, job), "estimated_credits": est["estimated_credits"]}
+                                f"Jetons insuffisants : {est['tokens']} nécessaire(s), {have} disponible(s).")
+        return _job_view(db, job)
 
     def clean_characters(req: dict) -> dict:
         if req.get("characters"):
@@ -268,6 +309,11 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
     def list_plans():
         return [{"id": k, **p} for k, p in plans.items()]
 
+    @app.get("/v1/topup")
+    def topup():
+        """Recharge de jetons proposée quand il n'en reste plus (achat intégré)."""
+        return server_cfg()["topup"]
+
     @app.get("/v1/categories")
     def list_categories():
         counts = db.category_counts()
@@ -278,16 +324,18 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
     @app.get("/v1/me")
     def me(user: dict = Depends(current_user)):
         created = len(db.my_episodes(user["id"], 10_000, 0))
-        return {**user, "plan_details": plans.get(user["plan"]), "episodes_created": created,
+        return {**public_user(user), "plan_details": plan_of(user), "episodes_created": created,
                 "listening_seconds": round(db.listening_seconds(user["id"])), "ledger": db.ledger(user["id"], 20)}
 
     @app.post("/v1/estimate")
     def estimate_cost(body: EstimateRequest, user: dict = Depends(current_user)):
         quality = body.voice_quality or settings.default_voice_quality
-        est = estimate("generate", body.duration_min, quality)
-        plan = plans.get(user["plan"], {})
-        return {**est, "allowed_by_plan": body.duration_min <= plan.get("max_duration_min", 10),
-                "enough_credits": user["credits"] >= est["reserved_credits"]}
+        tokens = estimate("generate", body.duration_min, quality)["tokens"]
+        plan = plan_of(user)
+        return {"tokens": tokens,
+                "allowed_by_plan": body.duration_min <= plan["max_duration_min"]
+                and (quality != "premium" or plan.get("premium_voice", False)),
+                "enough_tokens": wallet(user)["total"] >= tokens, "wallet": wallet(user)}
 
     @app.post("/v1/classify")
     def classify(body: ClassifyRequest, user: dict = Depends(current_user)):
@@ -296,7 +344,13 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
             local_screen(body.subject)
         except SubjectRefused as exc:
             raise HTTPException(422, f"Sujet refusé : {exc}")
-        return classify_cached(normalize_subject(body.subject), body.subject.strip())
+        info = classify_cached(normalize_subject(body.subject), body.subject.strip())
+        # L'appli affiche « Déjà disponible » : écouter ne coûte aucun jeton.
+        return {**info, "similar": similar_to(body.subject, user, info)}
+
+    @app.get("/v1/similar")
+    def similar(subject: str = Query(..., min_length=3, max_length=300), user: dict = Depends(current_user)):
+        return similar_to(subject, user, classify_safe(subject))
 
     @app.get("/v1/suggestions")
     def suggestions(category: str | None = None, n: int = Query(3, ge=1, le=10)):
@@ -316,8 +370,19 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
             raise HTTPException(422, f"Sujet refusé : {exc}")
         except CharacterError as exc:
             raise HTTPException(422, f"Personnages invalides : {exc}")
-        check_plan(user, req["duration_min"])
         quality = req["voice_quality"] or settings.default_voice_quality
+        check_plan(user, req["duration_min"], quality)
+        info = classify_safe(req["subject"])
+        if not req.pop("force"):
+            found = similar_to(req["subject"], user, info)
+            if found:
+                # Le sujet existe déjà : l'appli le propose, l'utilisateur peut quand même créer
+                # sa version en renvoyant la demande avec force = true. Aucun jeton n'est pris.
+                return JSONResponse(status_code=status.HTTP_409_CONFLICT, content={
+                    "detail": "Ce sujet a déjà été traité : vous pouvez l'écouter sans utiliser de jeton.",
+                    "similar": found})
+        req["concepts"] = (info or {}).get("concepts", [])
+        req["news"] = bool((info or {}).get("news"))
         return submit(user, "generate", req, req["duration_min"], quality)
 
     @app.get("/v1/jobs")
@@ -433,6 +498,8 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
         quality = req["voice_quality"] or params.get("voice_quality") or settings.default_voice_quality
         minutes = max(1, round((row.get("duration_s") or params["duration_min"] * 60) / 60))
         req["private"] = not row["is_public"]
+        req["concepts"] = row["search_text"].split()
+        req["news"] = row["topic_type"] == "actualite"
         return submit(user, "revoice", req, minutes, quality, source=eid)
 
     # --- Créateurs ----------------------------------------------------------------------
@@ -470,17 +537,19 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
 
     @app.post("/v1/admin/users", status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_admin)])
     def admin_create_user(body: NewUser):
-        credits = body.credits if body.credits is not None else server_cfg()["credits"]["initial_credits"]
+        credits = body.tokens if body.tokens is not None else server_cfg()["tokens"]["welcome_tokens"]
         plan = body.plan or server_cfg()["default"]["plan"]
         if plan not in plans:
             raise HTTPException(422, "Formule inconnue.")
         user, token = db.create_user(body.name, credits, plan)
-        return {**user, "token": token, "note": "Conservez ce jeton : il ne sera plus affiché."}
+        user = db.refresh_monthly(user["id"], plans[plan]["monthly_tokens"])
+        return {**public_user(user), "token": token, "note": "Conservez ce jeton : il ne sera plus affiché."}
 
-    @app.post("/v1/admin/users/{uid}/credits", dependencies=[Depends(require_admin)])
-    def admin_credits(uid: str, body: CreditChange):
+    @app.post("/v1/admin/users/{uid}/tokens", dependencies=[Depends(require_admin)])
+    def admin_tokens(uid: str, body: TokenChange):
+        """Jetons durables ajoutés ou retirés (recharge, geste commercial)."""
         try:
-            return db.add_credits(uid, body.delta, body.reason)
+            return public_user(db.add_credits(uid, body.delta, body.reason))
         except KeyError:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Utilisateur introuvable.")
 
@@ -489,7 +558,9 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
         if body.plan not in plans:
             raise HTTPException(422, "Formule inconnue.")
         try:
-            return db.set_plan(uid, body.plan)
+            db.set_plan(uid, body.plan)
+            # Changement de formule : les jetons du mois passent au niveau de la nouvelle formule.
+            return public_user(db.refresh_monthly(uid, plans[body.plan]["monthly_tokens"], force=True))
         except KeyError:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Utilisateur introuvable.")
 

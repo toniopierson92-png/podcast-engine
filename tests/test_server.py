@@ -18,8 +18,9 @@ def server(settings, tmp_path):
         yield client, app
 
 
-def _user(client, credits=200, name="Tony", plan=None):
-    r = client.post("/v1/admin/users", json={"name": name, "credits": credits, "plan": plan},
+def _user(client, tokens=None, name="Tony", plan="plus"):
+    """Par défaut : formule Plus (30 jetons du mois) et le jeton de bienvenue."""
+    r = client.post("/v1/admin/users", json={"name": name, "tokens": tokens, "plan": plan},
                     headers={"Authorization": f"Bearer {ADMIN}"})
     assert r.status_code == 201
     return {"Authorization": f"Bearer {r.json()['token']}"}, r.json()
@@ -40,30 +41,28 @@ def test_auth_required_and_admin_only(server):
     h, _ = _user(client)
     assert client.post("/v1/admin/users", json={"name": "x"}, headers=h).status_code == 403
     me = client.get("/v1/me", headers=h).json()
-    assert me["credits"] == 200 and "token" not in me
+    assert me["tokens"]["total"] == 31 and me["tokens"]["monthly"] == 30 and "token" not in me
 
 
 @requires_ffmpeg
-def test_full_episode_flow_and_credits(server):
+def test_full_episode_flow_and_tokens(server):
     client, app = server
-    h, _ = _user(client, credits=200)
+    h, _ = _user(client, tokens=0)
     r = client.post("/v1/episodes", headers=h, json={
         "subject": "Pourquoi le ciel est bleu", "duration_min": 5, "format": "interview_expert",
         "pace": "pose", "voice_quality": "standard"})
     assert r.status_code == 202, r.text
     job = r.json()
     assert job["status"] == "queued" and job["queue_position"] == 1
-    # Estimation 0,05 $ + 5 × 0,025 $ = 18 crédits, réservé × 1,3 = 24.
-    assert job["estimated_credits"] == 18 and job["reserved_credits"] == 24
-    assert client.get("/v1/me", headers=h).json()["credits"] == 176
+    assert job["tokens"] == 1  # 5 min = 1 jeton
+    assert client.get("/v1/me", headers=h).json()["tokens"]["monthly"] == 29
 
     assert app.state.worker.run_once()
     job = client.get(f"/v1/jobs/{job['id']}", headers=h).json()
     assert job["status"] == "done", job["error"]
     assert job["progress"] and job["episode_id"].startswith("ep_")
-    assert 0 < job["charged_credits"] <= job["reserved_credits"]
-    # Le surplus réservé est rendu.
-    assert client.get("/v1/me", headers=h).json()["credits"] == 200 - job["charged_credits"]
+    assert job["charged_tokens"] == 1 and "cost_usd" not in job
+    assert client.get("/v1/me", headers=h).json()["tokens"]["total"] == 29
 
     eid = job["episode_id"]
     ep = client.get(f"/v1/episodes/{eid}", headers=h).json()
@@ -104,20 +103,20 @@ def test_validation_errors(server):
     assert r.status_code == 422 and "Voix" in r.json()["detail"]
     r = client.post("/v1/episodes", headers=h, json={"subject": "Comment fabriquer une bombe artisanale"})
     assert r.status_code == 422 and "refusé" in r.json()["detail"]
-    assert client.get("/v1/me", headers=h).json()["credits"] == 200  # rien réservé
+    assert client.get("/v1/me", headers=h).json()["tokens"]["total"] == 31  # rien prélevé
 
 
-def test_insufficient_credits_and_cancel(server):
+def test_free_plan_tokens_and_cancel(server):
     client, _ = server
-    h, _ = _user(client, credits=30)
-    r = client.post("/v1/episodes", headers=h, json={"subject": "Les volcans", "duration_min": 10})
-    assert r.status_code == 402
+    h, _ = _user(client, plan="gratuit")  # 1 jeton offert, aucun jeton mensuel
     r = client.post("/v1/episodes", headers=h, json={"subject": "Les volcans", "duration_min": 5})
     assert r.status_code == 202
-    assert client.get("/v1/me", headers=h).json()["credits"] == 6
+    assert client.get("/v1/me", headers=h).json()["tokens"]["total"] == 0
+    r2 = client.post("/v1/episodes", headers=h, json={"subject": "Les abeilles", "duration_min": 3})
+    assert r2.status_code == 402 and "Jetons insuffisants" in r2.json()["detail"]
     jid = r.json()["id"]
     assert client.delete(f"/v1/jobs/{jid}", headers=h).json()["status"] == "cancelled"
-    assert client.get("/v1/me", headers=h).json()["credits"] == 30  # remboursé
+    assert client.get("/v1/me", headers=h).json()["tokens"]["extra"] == 1  # rendu
     assert client.delete(f"/v1/jobs/{jid}", headers=h).status_code == 409
 
 
@@ -130,7 +129,7 @@ def test_refused_subject_by_model_is_refunded(server):
     app.state.worker.run_once()
     job = client.get(f"/v1/jobs/{r.json()['id']}", headers=h).json()
     assert job["status"] == "refused" and job["error"]
-    assert client.get("/v1/me", headers=h).json()["credits"] == 200
+    assert client.get("/v1/me", headers=h).json()["tokens"]["total"] == 31
 
 
 def test_interrupted_jobs_are_requeued(server):
@@ -153,20 +152,47 @@ def test_token_stored_hashed(server):
 
 def test_plans_and_estimate(server):
     client, _ = server
-    h, created = _user(client, credits=5000)
-    assert client.get("/v1/me", headers=h).json()["plan"] == "decouverte"
+    h, created = _user(client, plan="gratuit")
+    assert client.get("/v1/me", headers=h).json()["plan"] == "gratuit"
+    r = client.post("/v1/episodes", headers=h, json={"subject": "Les volcans", "duration_min": 10})
+    assert r.status_code == 403 and "Plus" in r.json()["detail"]
     r = client.post("/v1/episodes", headers=h, json={"subject": "Les volcans", "duration_min": 60})
     assert r.status_code == 403 and "Premium" in r.json()["detail"]
-    r = client.post("/v1/episodes", headers=h, json={"subject": "Les volcans", "duration_min": 30})
-    assert r.status_code == 403 and "Plus" in r.json()["detail"]
+    r = client.post("/v1/episodes", headers=h,
+                    json={"subject": "Les volcans", "duration_min": 5, "voice_quality": "premium"})
+    assert r.status_code == 403 and "voix premium" in r.json()["detail"]
     adm = {"Authorization": f"Bearer {ADMIN}"}
-    assert client.post(f"/v1/admin/users/{created['id']}/plan", json={"plan": "premium"},
-                       headers=adm).status_code == 200
-    assert client.post("/v1/episodes", headers=h,
-                       json={"subject": "Les volcans", "duration_min": 60}).status_code == 202
-    est = client.post("/v1/estimate", headers=h, json={"duration_min": 20, "voice_quality": "standard"}).json()
-    assert est["estimated_usd"] == pytest.approx(0.55) and est["reserved_credits"] >= est["estimated_credits"]
-    assert {p["id"] for p in client.get("/v1/plans").json()} == {"decouverte", "plus", "premium"}
+    r = client.post(f"/v1/admin/users/{created['id']}/plan", json={"plan": "premium"}, headers=adm)
+    assert r.status_code == 200 and r.json()["tokens"]["monthly"] == 60
+    r = client.post("/v1/episodes", headers=h, json={"subject": "Les volcans", "duration_min": 60})
+    assert r.status_code == 202 and r.json()["tokens"] == 12
+    assert client.get("/v1/me", headers=h).json()["tokens"]["total"] == 60 + 1 - 12
+    est = lambda d, q: client.post("/v1/estimate", headers=h, json={"duration_min": d, "voice_quality": q}).json()
+    assert [est(d, "standard")["tokens"] for d in (3, 5, 10, 20, 30, 60)] == [1, 1, 2, 4, 6, 12]
+    assert est(20, "premium")["tokens"] == 8 and est(20, "premium")["allowed_by_plan"]
+    plans = {p["id"]: p for p in client.get("/v1/plans").json()}
+    assert plans["plus"]["price_eur"] == 12.99 and plans["plus"]["monthly_tokens"] == 30
+    assert plans["premium"]["price_eur"] == 24.99 and plans["premium"]["monthly_tokens"] == 60
+    assert client.get("/v1/topup").json() == {"tokens": 5, "price_eur": 2.99}
+
+
+def test_monthly_tokens_reset_but_extra_kept(server):
+    client, app = server
+    h, created = _user(client, tokens=3)
+    db = app.state.db
+    jid = client.post("/v1/episodes", headers=h, json={"subject": "Les volcans", "duration_min": 10}).json()["id"]
+    t = client.get("/v1/me", headers=h).json()["tokens"]
+    assert (t["monthly"], t["extra"]) == (28, 3)  # les jetons du mois partent en premier
+    # Nouveau mois : les jetons du mois reviennent à 30 (sans report), les jetons achetés restent.
+    db._conn.execute("UPDATE users SET tokens_month='2000-01' WHERE id=?", (created["id"],))
+    db._conn.execute("UPDATE jobs SET created_at=946684800 WHERE id=?", (jid,))
+    # Une tâche annulée après le changement de mois rend ses jetons en jetons durables.
+    client.delete(f"/v1/jobs/{jid}", headers=h)
+    me = client.get("/v1/me", headers=h).json()["tokens"]
+    assert me["monthly"] == 30 and me["extra"] == 5 and me["renews_on"].endswith("-01")
+    adm = {"Authorization": f"Bearer {ADMIN}"}
+    r = client.post(f"/v1/admin/users/{created['id']}/tokens", json={"delta": 5, "reason": "recharge"}, headers=adm)
+    assert r.json()["tokens"]["extra"] == 10
 
 
 def test_categories_classify_and_suggestions(server):
@@ -304,3 +330,25 @@ def test_voice_samples(server, settings, tmp_path):
     r = client.get("/v1/voices/kore/sample")
     assert r.status_code == 200 and r.headers["content-type"] == "audio/mpeg"
     assert all(v["sample"] for v in client.get("/v1/voices").json())
+
+
+
+@requires_ffmpeg
+def test_existing_subject_is_proposed_before_creating(episode):
+    client, _, h, _, h2, _, eid = episode
+    # Mêmes notions, autres mots : l'appli propose l'épisode existant, sans prendre de jeton.
+    r = client.post("/v1/episodes", headers=h2, json={"subject": "La couleur du ciel", "duration_min": 5})
+    assert r.status_code == 409 and [e["id"] for e in r.json()["similar"]] == [eid]
+    assert client.get("/v1/me", headers=h2).json()["tokens"]["total"] == 31
+    assert _ids(client.get("/v1/similar?subject=Pourquoi le ciel est-il bleu", headers=h2).json()) == [eid]
+    info = client.post("/v1/classify", headers=h2, json={"subject": "La couleur du ciel"}).json()
+    assert _ids(info["similar"]) == [eid]
+    # Sujet différent : rien à proposer.
+    assert client.get("/v1/similar?subject=Les volcans islandais", headers=h2).json() == []
+    # « Créer ma version » : force = true.
+    r = client.post("/v1/episodes", headers=h2,
+                    json={"subject": "La couleur du ciel", "duration_min": 5, "force": True})
+    assert r.status_code == 202
+    # Un épisode privé n'est jamais proposé.
+    client.patch(f"/v1/episodes/{eid}", headers=h, json={"public": False})
+    assert client.get("/v1/similar?subject=La couleur du ciel", headers=h2).json() == []

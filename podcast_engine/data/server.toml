@@ -1,37 +1,66 @@
 # Réglages du serveur (phase 2).
 
-[credits]
-# Valeur d'un crédit en dollars : 1 crédit = 0,01 $ de coût API.
-credit_value_usd = 0.01
-# Crédits offerts à la création d'un utilisateur.
-initial_credits = 200
-# Estimation affichée dans l'appli = base + minutes × tarif (en $), d'après les essais réels.
-estimate_base_usd = 0.05
-estimate_usd_per_minute = { standard = 0.025, premium = 0.045 }
-# Un changement de voix ne coûte que la voix.
-revoice_usd_per_minute = { standard = 0.015, premium = 0.03 }
-# Réservé au lancement = estimation × marge. Seul le coût réel est prélevé, le reste est rendu.
-reserve_margin = 1.3
+[tokens]
+# 1 jeton = 5 minutes de podcast : 3 ou 5 min = 1 jeton, 10 min = 2, 1 h = 12.
+minutes_per_token = 5
+# La voix premium coûte environ deux fois plus cher : elle compte double.
+premium_voice_multiplier = 2
+# Un changement de voix ne refait que la voix : la moitié des jetons (au moins 1).
+revoice_ratio = 0.5
+# Jetons offerts une seule fois à l'inscription (ils ne se périment pas).
+welcome_tokens = 1
+
+[topup]
+# Recharge vendue dans l'appli (achat intégré). Les jetons achetés ne se périment pas.
+tokens = 5
+price_eur = 2.99
+
+# Coût réel estimé, pour le suivi interne uniquement (mesuré le 14/12/2026, prix 2027) :
+# un épisode de 5 min coûte environ 0,21 $.
+[cost_estimate]
+base_usd = 0.05
+usd_per_minute = { standard = 0.032, premium = 0.05 }
+revoice_usd_per_minute = { standard = 0.016, premium = 0.03 }
 
 [queue]
 # Nombre d'épisodes générés en parallèle. 1 suffit avec la limite de 10 requêtes de voix
 # par minute ; à augmenter avec les quotas Google.
 workers = 1
 
-# Formules d'abonnement. La durée d'une heure est réservée à la formule la plus chère.
-# Les prix et crédits mensuels seront fixés avec le paiement (App Store / Google Play).
-[plans.decouverte]
-label = "Découverte"
-max_duration_min = 10
+# Formules. Les jetons du mois sont remis à niveau chaque mois et ne se reportent pas.
+# Les prix réels sont fixés dans App Store Connect et Google Play ; ils sont rappelés ici
+# pour l'écran des formules.
+[plans.gratuit]
+label = "Gratuit"
+price_eur = 0
+monthly_tokens = 0
+max_duration_min = 5
+premium_voice = false
+
 [plans.plus]
 label = "Plus"
+price_eur = 12.99
+monthly_tokens = 30
 max_duration_min = 30
+premium_voice = false
+
 [plans.premium]
 label = "Premium"
+price_eur = 24.99
+monthly_tokens = 60
 max_duration_min = 60
+premium_voice = true
 
 [default]
-plan = "decouverte"
+plan = "gratuit"
+
+[similar]
+# Avant de créer, l'appli propose les épisodes publics qui traitent déjà le sujet.
+min_score = 0.5
+limit = 3
+# Un épisode trop ancien n'est plus proposé ; une actualité seulement pendant 7 jours.
+max_age_days = 365
+news_max_age_days = 7
 
 [moderation]
 # Un épisode signalé par ce nombre d'utilisateurs différents est masqué jusqu'à vérification.

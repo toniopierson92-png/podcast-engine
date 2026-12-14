@@ -129,15 +129,24 @@ def build_plan(llm: LLMProvider, subject: str, duration: int, level: str, model:
 
 
 def classify_subject(llm: LLMProvider, subject: str, model: str) -> dict:
-    """Détection rapide (pendant la saisie) de la catégorie et du mot-clé d'un sujet."""
+    """Détection rapide (pendant la saisie) de la catégorie, du mot-clé et des notions du sujet.
+    Les notions servent à reconnaître un sujet déjà traité sous d'autres mots
+    (« Pourquoi le ciel est bleu » et « La couleur du ciel »)."""
     schema = {"type": "object", "properties": {
         "category": {"type": "string", "enum": category_ids()},
-        "keyword": {"type": "string"}}, "required": ["category", "keyword"]}
+        "keyword": {"type": "string"},
+        "concepts": {"type": "array", "items": {"type": "string"}},
+        "news": {"type": "boolean"}}, "required": ["category", "keyword", "concepts", "news"]}
     res = llm.generate(LLMRequest(
         task="classify", model=model, json_schema=schema, thinking="minimal",
         prompt=(f"Sujet de podcast : « {subject} ». Donne la catégorie la plus adaptée (« autres » si "
-                f"aucune ne convient) et un mot-clé de 1 ou 2 mots qui résume le sujet."),
+                f"aucune ne convient), un mot-clé de 1 ou 2 mots qui résume le sujet, 4 à 6 notions "
+                f"centrales du sujet en un ou deux mots chacune (noms communs ou propres, au singulier, "
+                f"ceux qu'on retrouverait dans un autre titre sur le même sujet), et news = true si "
+                f"c'est un sujet d'actualité qui évolue de jour en jour."),
         hints={"subject": subject}))
     data = res.data or {}
     category = data.get("category") if data.get("category") in category_ids() else "autres"
-    return {"category": category, "keyword": (data.get("keyword") or "").strip()[:24]}
+    concepts = [str(c).strip()[:40] for c in data.get("concepts") or [] if str(c).strip()][:6]
+    return {"category": category, "keyword": (data.get("keyword") or "").strip()[:24],
+            "concepts": concepts, "news": bool(data.get("news"))}

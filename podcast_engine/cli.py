@@ -71,8 +71,8 @@ def _parser() -> argparse.ArgumentParser:
 
     cu = sub.add_parser("create-user", help="créer un utilisateur du serveur et afficher son jeton")
     cu.add_argument("--name", required=True)
-    cu.add_argument("--credits", type=int, help="crédits de départ (1 crédit = 0,01 $)")
-    cu.add_argument("--plan", choices=("decouverte", "plus", "premium"), help="formule d'abonnement")
+    cu.add_argument("--tokens", type=int, help="jetons durables offerts (1 jeton = 5 min de podcast)")
+    cu.add_argument("--plan", choices=("gratuit", "plus", "premium"), help="formule d'abonnement")
     cu.add_argument("--data-dir", type=Path, default=Path("server_data"))
 
     vs = sub.add_parser("voice-samples", help="générer les extraits « écouter » de chaque voix (une fois)")
@@ -102,10 +102,14 @@ def cmd_serve(args, settings: Settings) -> int:
 def cmd_create_user(args) -> int:
     from podcast_engine.server.db import Database
 
-    credits = args.credits if args.credits is not None else load_toml("server.toml")["credits"]["initial_credits"]
-    plan = args.plan or load_toml("server.toml")["default"]["plan"]
-    user, token = Database(args.data_dir / "podcast.db").create_user(args.name, credits, plan)
-    print(f"Utilisateur {user['name']} ({user['id']}) créé avec {user['credits']} crédits.")
+    cfg = load_toml("server.toml")
+    credits = args.tokens if args.tokens is not None else cfg["tokens"]["welcome_tokens"]
+    plan = args.plan or cfg["default"]["plan"]
+    db = Database(args.data_dir / "podcast.db")
+    user, token = db.create_user(args.name, credits, plan)
+    user = db.refresh_monthly(user["id"], cfg["plans"][plan]["monthly_tokens"])
+    print(f"Utilisateur {user['name']} ({user['id']}) créé, formule {plan} : "
+          f"{user['monthly_tokens']} jeton(s) du mois et {user['credits']} jeton(s) offert(s).")
     print(f"Jeton d'accès (à conserver, il ne sera plus affiché) : {token}")
     return 0
 

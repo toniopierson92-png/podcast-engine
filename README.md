@@ -78,19 +78,20 @@ pip install -e ".[server]"
 # Dans .env : GEMINI_API_KEY=... et PODCAST_ADMIN_TOKEN=<un long secret>
 python -m podcast_engine serve                 # http://127.0.0.1:8000, documentation sur /docs
 python -m podcast_engine serve --mock          # sans clé ni dépense, pour tester
-python -m podcast_engine create-user --name Tony --credits 500 --plan premium   # affiche le jeton d'accès
+python -m podcast_engine create-user --name Tony --plan premium   # affiche le jeton d'accès
 python -m podcast_engine voice-samples         # extraits « écouter » des 30 voix, une seule fois
 ```
 
 | Méthode | Chemin | Rôle |
 |---|---|---|
 | GET | `/v1/voices`, `/v1/voices/{nom}/sample` | catalogue des voix et extrait audio de chacune |
-| GET | `/v1/formats`, `/v1/plans`, `/v1/categories` | formats, formules d'abonnement, catégories (avec nombre d'épisodes) |
-| GET | `/v1/me` | crédits, formule, épisodes créés, temps d'écoute, historique |
-| POST | `/v1/estimate` | coût estimé d'un épisode (écran Créer) |
-| POST | `/v1/classify` | catégorie détectée pendant la saisie du sujet |
+| GET | `/v1/formats`, `/v1/plans`, `/v1/topup`, `/v1/categories` | formats, formules, recharge, catégories (avec nombre d'épisodes) |
+| GET | `/v1/me` | jetons, formule, épisodes créés, temps d'écoute, historique |
+| POST | `/v1/estimate` | jetons nécessaires (écran Créer) |
+| POST | `/v1/classify` | catégorie détectée pendant la saisie, et épisodes existants sur le sujet |
+| GET | `/v1/similar?subject=` | épisodes publics qui traitent déjà le sujet |
 | GET | `/v1/suggestions` | idées pour « Surprends-moi » |
-| POST | `/v1/episodes` | demander un épisode (`private: true` pour « Garder privé ») |
+| POST | `/v1/episodes` | demander un épisode (`private: true` pour « Garder privé ») ; 409 avec `similar` si le sujet existe déjà, `force: true` pour créer quand même |
 | GET, DELETE | `/v1/jobs/{id}` | état et progression ; annuler une demande en attente |
 | GET | `/v1/feed?tab=feed\|abonnements\|nouveautes&category=` | feed public |
 | GET | `/v1/search?q=` | recherche ; `can_generate` propose de créer le sujet s'il n'existe pas |
@@ -107,9 +108,24 @@ python -m podcast_engine voice-samples         # extraits « écouter » des 30 
 
 Toutes les routes `/v1` sauf les catalogues demandent `Authorization: Bearer <jeton>`.
 
-**Formules** : Découverte (jusqu'à 10 min), Plus (30 min), Premium (1 h). Une durée hors
-formule est refusée avec le nom de la formule nécessaire. Les prix seront fixés avec le
-paiement in-app.
+**Jetons et formules** : 1 jeton = 5 minutes de podcast (3 ou 5 min = 1, 10 min = 2,
+1 h = 12) ; la voix premium compte double, un changement de voix moitié prix.
+
+| Formule | Prix | Jetons | Durée max | Voix premium |
+|---|---|---|---|---|
+| Gratuit | 0 € | 1 offert à l'inscription | 5 min | non |
+| Plus | 12,99 €/mois | 30 par mois | 30 min | non |
+| Premium | 24,99 €/mois | 60 par mois | 1 h | oui |
+
+Recharge : 5 jetons à 2,99 €. Les jetons du mois sont remis à niveau chaque mois (sans
+report) et partent en premier ; les jetons offerts ou achetés ne se périment pas. Un
+épisode raté, refusé ou annulé rend ses jetons. Le coût réel en dollars reste suivi en
+interne (environ 0,21 $ pour 5 min aux prix 2027).
+
+**Sujet déjà traité** : avant de créer, le serveur cherche les épisodes publics sur le même
+sujet (mots du sujet et notions détectées par l'IA, pour reconnaître « La couleur du ciel »
+et « Pourquoi le ciel est bleu »). L'appli les propose : les écouter ne coûte aucun jeton.
+Une actualité n'est proposée que pendant 7 jours.
 
 **Feed** : les épisodes sont publics par défaut. Le classement mélange popularité et
 fraîcheur (écoutes / âge^1,5). Les épisodes privés, masqués ou d'un auteur bloqué n'y
@@ -120,9 +136,8 @@ apparaissent jamais.
 Bloquer un utilisateur cache tous ses épisodes et retire l'abonnement (exigé par Apple et
 Google pour les contenus créés par les utilisateurs).
 
-**Crédits** : 1 crédit = 0,01 $ de coût API (`podcast_engine/data/server.toml`). L'estimation
-(0,05 $ + 0,025 $/min en standard) majorée de 30 % est réservée au lancement, puis le coût réel est facturé et le reste rendu. En cas
-d'échec ou de refus du sujet, tout est rendu. Chaque mouvement est inscrit dans un journal.
+**Réglages** : tout est dans `podcast_engine/data/server.toml`. Chaque mouvement de jetons est
+inscrit dans un journal.
 
 **File d'attente** : `workers = 1` par défaut, pour respecter la limite de 10 requêtes de voix
 par minute ; le limiteur est commun à tous les épisodes. Une tâche interrompue (serveur

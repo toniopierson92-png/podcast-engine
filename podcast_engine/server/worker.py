@@ -25,30 +25,31 @@ from podcast_engine.server.storage import Storage
 log = logging.getLogger(__name__)
 
 
-def credits_cfg() -> dict:
-    return load_toml("server.toml")["credits"]
+def tokens_cfg() -> dict:
+    return load_toml("server.toml")["tokens"]
 
 
-def usd_to_credits(usd: float) -> int:
-    return max(0, math.ceil(round(usd / credits_cfg()["credit_value_usd"], 6)))
+def tokens_for(kind: str, duration_min: int, voice_quality: str) -> int:
+    """Prix en jetons : 1 jeton = 5 minutes ; voix premium x2 ; changement de voix à moitié prix."""
+    cfg = tokens_cfg()
+    n = math.ceil(duration_min / cfg["minutes_per_token"])
+    if voice_quality == "premium":
+        n *= cfg["premium_voice_multiplier"]
+    if kind != "generate":
+        n = math.ceil(n * cfg["revoice_ratio"])
+    return max(1, n)
 
 
 def estimate(kind: str, duration_min: int, voice_quality: str) -> dict:
-    """Coût estimé (affiché dans l'appli) et crédits réservés au lancement."""
-    cfg = credits_cfg()
+    """Jetons demandés, et coût réel estimé pour le suivi interne."""
+    cfg = load_toml("server.toml")["cost_estimate"]
     if kind == "generate":
-        table = cfg["estimate_usd_per_minute"]
-        usd = cfg["estimate_base_usd"] + table.get(voice_quality, max(table.values())) * duration_min
+        table = cfg["usd_per_minute"]
+        usd = cfg["base_usd"] + table.get(voice_quality, max(table.values())) * duration_min
     else:
         table = cfg["revoice_usd_per_minute"]
         usd = table.get(voice_quality, max(table.values())) * duration_min
-    est = usd_to_credits(usd)
-    return {"estimated_usd": round(usd, 3), "estimated_credits": est,
-            "reserved_credits": max(est, math.ceil(est * cfg.get("reserve_margin", 1.3)))}
-
-
-def estimate_credits(kind: str, duration_min: int, voice_quality: str) -> int:
-    return estimate(kind, duration_min, voice_quality)["reserved_credits"]
+    return {"tokens": tokens_for(kind, duration_min, voice_quality), "estimated_usd": round(usd, 3)}
 
 
 def build_characters(req: dict) -> list[Character]:
@@ -126,7 +127,7 @@ class Worker:
                 out_dir = self._revoice(job, work, settings, providers, progress)
             report = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
             spent = report["cost"]["totals"]["today"]["cost_usd"]
-            charged = min(usd_to_credits(spent), job["reserved_credits"])
+            charged = job["reserved_credits"]  # prix fixe en jetons ; le coût réel est suivi à part
             eid = "ep_" + uuid.uuid4().hex[:16]
             self.storage.put_episode(eid, out_dir)
             p = report.get("params", {})
@@ -139,7 +140,9 @@ class Worker:
                 "duration_min": p.get("duration_min", 0),
                 "is_public": not job["request"].get("private", False),
                 "search_text": normalize_subject(" ".join([title, p.get("subject", ""),
-                                                           report.get("keyword") or "", category])),
+                                                           report.get("keyword") or "", category,
+                                                           *job["request"].get("concepts", [])])),
+                "topic_type": "actualite" if job["request"].get("news") else "standard",
             })
             progress.done(f"Épisode prêt ({eid})")
         except SubjectRefused as exc:

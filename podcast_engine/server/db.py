@@ -1,4 +1,8 @@
-"""Base SQLite : utilisateurs, crédits (avec journal), tâches de génération.
+"""Base SQLite : utilisateurs, jetons (avec journal), tâches de génération.
+
+Jetons : `monthly_tokens` (ceux de la formule, remis à niveau chaque mois, sans report) et
+`credits` (jetons offerts ou achetés, qui ne se périment pas). Les jetons du mois partent
+en premier.
 
 SQLite suffit pour démarrer (un seul serveur). Toutes les requêtes passent par cette
 classe : passer à PostgreSQL / Cloud SQL plus tard ne touchera que ce fichier.
@@ -87,7 +91,10 @@ CREATE TABLE IF NOT EXISTS reports (
 
 # Colonnes ajoutées après la première version : ajoutées aux bases existantes au démarrage.
 MIGRATIONS = {
-    "users": {"plan": "TEXT NOT NULL DEFAULT 'decouverte'"},
+    "users": {"plan": "TEXT NOT NULL DEFAULT 'gratuit'",
+              "monthly_tokens": "INTEGER NOT NULL DEFAULT 0",
+              "tokens_month": "TEXT NOT NULL DEFAULT ''"},
+    "jobs": {"reserved_monthly": "INTEGER NOT NULL DEFAULT 0"},
     "episodes": {
         "subject": "TEXT NOT NULL DEFAULT ''",
         "category": "TEXT NOT NULL DEFAULT 'autres'",
@@ -99,6 +106,7 @@ MIGRATIONS = {
         "status": "TEXT NOT NULL DEFAULT 'visible'",  # visible | hidden (signalé) | removed
         "listens": "INTEGER NOT NULL DEFAULT 0",
         "search_text": "TEXT NOT NULL DEFAULT ''",
+        "topic_type": "TEXT NOT NULL DEFAULT 'standard'",
     },
 }
 
@@ -106,6 +114,10 @@ MIGRATIONS = {
 
 class InsufficientCredits(Exception):
     pass
+
+
+def current_month(t: float | None = None) -> str:
+    return time.strftime("%Y-%m", time.gmtime(t if t is not None else time.time()))
 
 
 def hash_token(token: str) -> str:
@@ -152,7 +164,7 @@ class Database:
 
     # --- Utilisateurs et crédits -------------------------------------------------------
 
-    def create_user(self, name: str, credits: int, plan: str = "decouverte") -> tuple[dict, str]:
+    def create_user(self, name: str, credits: int, plan: str = "gratuit") -> tuple[dict, str]:
         """Crée un utilisateur. Le jeton n'est renvoyé qu'ici : seule son empreinte est stockée."""
         token = "pk_" + secrets.token_urlsafe(32)
         uid = "usr_" + uuid.uuid4().hex[:16]
@@ -161,14 +173,14 @@ class Database:
             c.execute("INSERT INTO users (id, name, token_hash, credits, plan, created_at) VALUES (?,?,?,?,?,?)",
                       (uid, name, hash_token(token), credits, plan, now))
             c.execute("INSERT INTO ledger (user_id, delta, reason, created_at) VALUES (?,?,?,?)",
-                      (uid, credits, "crédits initiaux", now))
+                      (uid, credits, "jetons offerts", now))
         return self.get_user(uid), token
 
     def get_user(self, uid: str) -> dict | None:
-        return self._one("SELECT id, name, credits, plan, created_at FROM users WHERE id=?", (uid,))
+        return self._one("SELECT id, name, credits, monthly_tokens, tokens_month, plan, created_at FROM users WHERE id=?", (uid,))
 
     def user_by_token(self, token: str) -> dict | None:
-        return self._one("SELECT id, name, credits, plan, created_at FROM users WHERE token_hash=?",
+        return self._one("SELECT id, name, credits, monthly_tokens, tokens_month, plan, created_at FROM users WHERE token_hash=?",
                          (hash_token(token),))
 
     def add_credits(self, uid: str, delta: int, reason: str, job_id: str | None = None) -> dict:
@@ -180,6 +192,19 @@ class Database:
                       (uid, job_id, delta, reason, time.time()))
         return self.get_user(uid)
 
+    def refresh_monthly(self, uid: str, allowance: int, force: bool = False) -> dict:
+        """Remet les jetons du mois au niveau de la formule au premier passage de chaque mois.
+        (Avec les achats intégrés, ce sera à la date de renouvellement de l'abonnement.)"""
+        month = current_month()
+        with self.tx() as c:
+            row = c.execute("SELECT tokens_month FROM users WHERE id=?", (uid,)).fetchone()
+            if row and (force or row["tokens_month"] != month):
+                c.execute("UPDATE users SET monthly_tokens=?, tokens_month=? WHERE id=?", (allowance, month, uid))
+                if allowance:
+                    c.execute("INSERT INTO ledger (user_id, delta, reason, created_at) VALUES (?,?,?,?)",
+                              (uid, allowance, f"jetons du mois {month}", time.time()))
+        return self.get_user(uid)
+
     def ledger(self, uid: str, limit: int = 50) -> list[dict]:
         return self._all("SELECT job_id, delta, reason, created_at FROM ledger WHERE user_id=? "
                          "ORDER BY id DESC LIMIT ?", (uid, limit))
@@ -188,20 +213,22 @@ class Database:
 
     def create_job(self, uid: str, kind: str, request: dict, reserve: int,
                    source_episode_id: str | None = None) -> dict:
-        """Crée une tâche et réserve les crédits estimés, de façon atomique."""
+        """Crée une tâche et prélève ses jetons (ceux du mois d'abord), de façon atomique."""
         jid = "job_" + uuid.uuid4().hex[:16]
         now = time.time()
         with self.tx() as c:
-            cur = c.execute("UPDATE users SET credits = credits - ? WHERE id=? AND credits >= ?",
-                            (reserve, uid, reserve))
-            if cur.rowcount == 0:
+            u = c.execute("SELECT monthly_tokens, credits FROM users WHERE id=?", (uid,)).fetchone()
+            if not u or u["monthly_tokens"] + u["credits"] < reserve:
                 raise InsufficientCredits()
+            from_month = min(u["monthly_tokens"], reserve)
+            c.execute("UPDATE users SET monthly_tokens = monthly_tokens - ?, credits = credits - ? WHERE id=?",
+                      (from_month, reserve - from_month, uid))
             c.execute("INSERT INTO ledger (user_id, job_id, delta, reason, created_at) VALUES (?,?,?,?,?)",
-                      (uid, jid, -reserve, "réservation", now))
-            c.execute("INSERT INTO jobs (id, user_id, kind, status, request, reserved_credits, "
-                      "source_episode_id, created_at) VALUES (?,?,?,?,?,?,?,?)",
+                      (uid, jid, -reserve, "épisode" if kind == "generate" else "changement de voix", now))
+            c.execute("INSERT INTO jobs (id, user_id, kind, status, request, reserved_credits, reserved_monthly, "
+                      "source_episode_id, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
                       (jid, uid, kind, "queued", json.dumps(request, ensure_ascii=False), reserve,
-                       source_episode_id, now))
+                       from_month, source_episode_id, now))
         return self.get_job(jid)
 
     def get_job(self, jid: str) -> dict | None:
@@ -243,27 +270,32 @@ class Database:
 
     def finish_job(self, jid: str, *, status: str, cost_usd: float | None, charged: int,
                    episode: dict | None = None, error: str | None = None) -> dict:
-        """Termine une tâche : facture le coût réel et rend le reste de la réservation."""
+        """Termine une tâche. Les jetons ne sont dus que si l'épisode est livré : sinon ils sont
+        rendus (ceux du mois dans le mois, ou en jetons durables si le mois est passé)."""
         now = time.time()
         with self.tx() as c:
-            job = c.execute("SELECT user_id, reserved_credits FROM jobs WHERE id=?", (jid,)).fetchone()
+            job = c.execute("SELECT user_id, reserved_credits, reserved_monthly, created_at FROM jobs WHERE id=?",
+                            (jid,)).fetchone()
             refund = job["reserved_credits"] - charged
-            if refund:
-                c.execute("UPDATE users SET credits = credits + ? WHERE id=?", (refund, job["user_id"]))
+            if refund > 0:
+                monthly = min(job["reserved_monthly"], refund)
+                if current_month(job["created_at"]) != current_month():
+                    monthly = 0
+                c.execute("UPDATE users SET monthly_tokens = monthly_tokens + ?, credits = credits + ? WHERE id=?",
+                          (monthly, refund - monthly, job["user_id"]))
                 c.execute("INSERT INTO ledger (user_id, job_id, delta, reason, created_at) VALUES (?,?,?,?,?)",
-                          (job["user_id"], jid, refund,
-                           "remboursement" if status != "done" else "ajustement au coût réel", now))
+                          (job["user_id"], jid, refund, "remboursement", now))
             episode_id = None
             if episode:
                 episode_id = episode["id"]
                 c.execute("INSERT INTO episodes (id, user_id, job_id, title, duration_s, created_at, subject, "
-                          "category, keyword, format, level, duration_min, is_public, search_text) "
-                          "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                          "category, keyword, format, level, duration_min, is_public, search_text, topic_type) "
+                          "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                           (episode_id, job["user_id"], jid, episode["title"], episode.get("duration_s"), now,
                            episode.get("subject", ""), episode.get("category", "autres"),
                            episode.get("keyword", ""), episode.get("format", ""), episode.get("level", ""),
                            episode.get("duration_min", 0), 1 if episode.get("is_public", True) else 0,
-                           episode.get("search_text", "")))
+                           episode.get("search_text", ""), episode.get("topic_type", "standard")))
             c.execute("UPDATE jobs SET status=?, cost_usd=?, charged_credits=?, episode_id=?, error=?, "
                       "finished_at=? WHERE id=?", (status, cost_usd, charged, episode_id, error, now, jid))
         return self.get_job(jid)
@@ -346,6 +378,29 @@ class Database:
             where += " AND e.category=?"
             args.append(category)
         return self._episode_rows(where, args, "e.listens DESC, e.created_at DESC", limit, offset, viewer)
+
+    def similar(self, viewer: str, words: set[str], *, min_score: float, limit: int, max_age_s: float,
+                news_max_age_s: float, query_is_news: bool = False) -> list[dict]:
+        """Épisodes publics qui traitent déjà le sujet : part des mots du sujet présents dans
+        l'épisode (sujet, titre, mot-clé et notions associées)."""
+        if not words:
+            return []
+        from podcast_engine.text_utils import topic_words
+
+        now = time.time()
+        where, args = self._visible_clause(viewer)
+        where += " AND e.created_at >= ? AND (" + " OR ".join("e.search_text LIKE ?" for _ in words) + ")"
+        args += [now - max_age_s, *[f"%{w}%" for w in sorted(words)]]
+        scored = []
+        for row in self._episode_rows(where, args, "e.created_at DESC", 300, 0, viewer):
+            age = now - row["created_at"]
+            if (query_is_news or row["topic_type"] == "actualite") and age > news_max_age_s:
+                continue
+            score = len(words & topic_words(row["search_text"])) / len(words)
+            if score >= min_score:
+                scored.append({**row, "score": round(score, 2)})
+        scored.sort(key=lambda r: (r["score"], r["listens"]), reverse=True)
+        return scored[:limit]
 
     def category_counts(self) -> dict[str, int]:
         rows = self._all("SELECT category, COUNT(*) AS n FROM episodes WHERE is_public=1 AND status='visible' "
