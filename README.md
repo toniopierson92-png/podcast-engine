@@ -149,6 +149,22 @@ stockage (`server/storage.py`) sont isolés pour passer plus tard à Cloud SQL e
 **Docker** : `docker build -t podcast-engine .` puis
 `docker run -p 8000:8000 -v $PWD/server_data:/data --env-file .env podcast-engine`.
 
+## Appli mobile (bêta)
+
+L'appli (dossier `app/`, Expo / React Native) reprend la direction artistique « Verre fumé » :
+Accueil (feed et abonnements), Recherche, Créer, Génération, Lecteur (chapitres, transcription,
+sources, vitesse), Bibliothèque et Profil. Une languette à droite de l'écran note une remarque
+avec l'écran, l'épisode et la minute en cours (`python -m podcast_engine feedback` pour les lire).
+
+Bêta privée sur le Mac, téléphone sur le même Wi-Fi :
+
+```bash
+scripts/beta-mac.sh     # crée le compte, importe output/, lance le serveur et Expo
+```
+
+Sur le téléphone : installer **Expo Go**, scanner le QR code, puis saisir l'adresse du serveur
+(`http://<ip-du-mac>:8000`) et le jeton (`server_data/beta_token`).
+
 ## Choix des modèles et coût
 
 Les modèles sont définis dans `podcast_engine/data/models.toml` (surchargeables par
