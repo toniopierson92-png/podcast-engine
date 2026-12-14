@@ -373,3 +373,20 @@ def test_similar_ignores_a_single_generic_word_in_common(server):
     assert find("Histoire de la bourse") == []
     assert find("La couleur du ciel bleu") == ["ep3"]
     assert find("Constantinople") == ["ep1"]
+
+
+@requires_ffmpeg
+def test_feedback_and_import(episode, tmp_path):
+    from podcast_engine.cli import main
+
+    client, app, h, owner, _, _, eid = episode
+    r = client.post("/v1/feedback", headers=h, json={"screen": "lecteur", "text": "voix trop rapide",
+                                                      "episode_id": eid, "position_s": 75})
+    assert r.status_code == 201
+    fb = client.get("/v1/admin/feedback", headers={"Authorization": f"Bearer {ADMIN}"}).json()
+    assert fb[0]["text"] == "voix trop rapide" and fb[0]["episode_title"]
+    # Réimporter le dossier d'un épisode existant l'ajoute au feed.
+    src = app.state.storage.local_path(eid)
+    assert main(["import-episodes", str(src), "--user-id", owner["id"],
+                 "--data-dir", str(tmp_path / "data")]) == 0
+    assert len(client.get("/v1/library", headers=h).json()["episodes"]) == 2

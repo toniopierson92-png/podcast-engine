@@ -80,6 +80,11 @@ CREATE TABLE IF NOT EXISTS blocks (
     user_id TEXT NOT NULL, blocked_id TEXT NOT NULL, created_at REAL NOT NULL,
     PRIMARY KEY (user_id, blocked_id)
 );
+CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id TEXT NOT NULL, screen TEXT NOT NULL, episode_id TEXT, position_s REAL,
+    text TEXT NOT NULL, created_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS reports (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     episode_id TEXT NOT NULL, reporter_id TEXT NOT NULL, reason TEXT NOT NULL,
@@ -299,6 +304,32 @@ class Database:
             c.execute("UPDATE jobs SET status=?, cost_usd=?, charged_credits=?, episode_id=?, error=?, "
                       "finished_at=? WHERE id=?", (status, cost_usd, charged, episode_id, error, now, jid))
         return self.get_job(jid)
+
+    def import_episode(self, uid: str, episode: dict) -> None:
+        """Ajoute un épisode déjà généré (hors file d'attente), par exemple un essai du moteur."""
+        with self.tx() as c:
+            c.execute("INSERT INTO episodes (id, user_id, job_id, title, duration_s, created_at, subject, "
+                      "category, keyword, format, level, duration_min, is_public, search_text, topic_type) "
+                      "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (episode["id"], uid, "import", episode["title"], episode.get("duration_s"),
+                       episode.get("created_at") or time.time(), episode.get("subject", ""),
+                       episode.get("category", "autres"), episode.get("keyword", ""), episode.get("format", ""),
+                       episode.get("level", ""), episode.get("duration_min", 0),
+                       1 if episode.get("is_public", True) else 0, episode.get("search_text", ""),
+                       episode.get("topic_type", "standard")))
+
+    # --- Remarques de bêta ---------------------------------------------------------------
+
+    def add_feedback(self, uid: str, screen: str, text: str, episode_id: str | None,
+                     position_s: float | None) -> dict:
+        with self.tx() as c:
+            cur = c.execute("INSERT INTO feedback (user_id, screen, episode_id, position_s, text, created_at) "
+                            "VALUES (?,?,?,?,?,?)", (uid, screen, episode_id, position_s, text, time.time()))
+        return self._one("SELECT * FROM feedback WHERE id=?", (cur.lastrowid,))
+
+    def list_feedback(self, limit: int = 200) -> list[dict]:
+        return self._all("SELECT f.*, e.title AS episode_title FROM feedback f "
+                         "LEFT JOIN episodes e ON e.id=f.episode_id ORDER BY f.id DESC LIMIT ?", (limit,))
 
     def cancel_job(self, jid: str) -> bool:
         job = self._one("SELECT status FROM jobs WHERE id=?", (jid,))

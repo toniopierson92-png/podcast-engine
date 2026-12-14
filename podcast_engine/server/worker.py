@@ -52,6 +52,23 @@ def estimate(kind: str, duration_min: int, voice_quality: str) -> dict:
     return {"tokens": tokens_for(kind, duration_min, voice_quality), "estimated_usd": round(usd, 3)}
 
 
+def episode_from_report(eid: str, report: dict, request: dict) -> dict:
+    """Fiche d'épisode (feed, recherche, bibliothèque) tirée du rapport du moteur."""
+    p = report.get("params", {})
+    title = report.get("title") or ""
+    category = report.get("category") or "autres"
+    return {
+        "id": eid, "title": title, "duration_s": report["duration"]["actual_s"],
+        "subject": p.get("subject", ""), "category": category, "keyword": report.get("keyword") or "",
+        "format": p.get("format", ""), "level": p.get("level", ""),
+        "duration_min": p.get("duration_min", 0),
+        "is_public": not request.get("private", False),
+        "search_text": normalize_subject(" ".join([title, p.get("subject", ""), report.get("keyword") or "",
+                                                   category, *request.get("concepts", [])])),
+        "topic_type": "actualite" if request.get("news") else "standard",
+    }
+
+
 def build_characters(req: dict) -> list[Character]:
     """Personnages d'une demande : préréglage du format, surcharges, ton et rythme globaux."""
     chars = resolve_characters(req["format"], req.get("characters") or None)
@@ -130,20 +147,8 @@ class Worker:
             charged = job["reserved_credits"]  # prix fixe en jetons ; le coût réel est suivi à part
             eid = "ep_" + uuid.uuid4().hex[:16]
             self.storage.put_episode(eid, out_dir)
-            p = report.get("params", {})
-            title = report.get("title") or ""
-            category = report.get("category") or "autres"
-            self.db.finish_job(jid, status="done", cost_usd=spent, charged=charged, episode={
-                "id": eid, "title": title, "duration_s": report["duration"]["actual_s"],
-                "subject": p.get("subject", ""), "category": category, "keyword": report.get("keyword") or "",
-                "format": p.get("format", ""), "level": p.get("level", ""),
-                "duration_min": p.get("duration_min", 0),
-                "is_public": not job["request"].get("private", False),
-                "search_text": normalize_subject(" ".join([title, p.get("subject", ""),
-                                                           report.get("keyword") or "", category,
-                                                           *job["request"].get("concepts", [])])),
-                "topic_type": "actualite" if job["request"].get("news") else "standard",
-            })
+            self.db.finish_job(jid, status="done", cost_usd=spent, charged=charged,
+                               episode=episode_from_report(eid, report, job["request"]))
             progress.done(f"Épisode prêt ({eid})")
         except SubjectRefused as exc:
             self.db.finish_job(jid, status="refused", cost_usd=None, charged=0, error=str(exc))

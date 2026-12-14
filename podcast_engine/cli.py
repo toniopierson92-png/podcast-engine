@@ -75,6 +75,14 @@ def _parser() -> argparse.ArgumentParser:
     cu.add_argument("--plan", choices=("gratuit", "plus", "premium"), help="formule d'abonnement")
     cu.add_argument("--data-dir", type=Path, default=Path("server_data"))
 
+    ie = sub.add_parser("import-episodes", help="ajouter au serveur des épisodes déjà générés (dossiers output/)")
+    ie.add_argument("episode_dirs", nargs="+", type=Path)
+    ie.add_argument("--user-id", required=True, help="auteur des épisodes (identifiant usr_...)")
+    ie.add_argument("--data-dir", type=Path, default=Path("server_data"))
+
+    fb = sub.add_parser("feedback", help="lire les remarques notées dans l'appli bêta")
+    fb.add_argument("--data-dir", type=Path, default=Path("server_data"))
+
     vs = sub.add_parser("voice-samples", help="générer les extraits « écouter » de chaque voix (une fois)")
     vs.add_argument("--voice-quality", choices=VOICE_QUALITIES, default="standard")
     vs.add_argument("--data-dir", type=Path, default=Path("server_data"))
@@ -111,6 +119,52 @@ def cmd_create_user(args) -> int:
     print(f"Utilisateur {user['name']} ({user['id']}) créé, formule {plan} : "
           f"{user['monthly_tokens']} jeton(s) du mois et {user['credits']} jeton(s) offert(s).")
     print(f"Jeton d'accès (à conserver, il ne sera plus affiché) : {token}")
+    return 0
+
+
+def cmd_import_episodes(args) -> int:
+    import json
+    import uuid
+
+    from podcast_engine.server.db import Database
+    from podcast_engine.server.storage import LocalStorage
+    from podcast_engine.server.worker import episode_from_report
+
+    db = Database(args.data_dir / "podcast.db")
+    if not db.get_user(args.user_id):
+        raise RuntimeError(f"Utilisateur inconnu : {args.user_id}")
+    storage = LocalStorage(args.data_dir / "episodes")
+    n = 0
+    for d in args.episode_dirs:
+        if not (d / "report.json").exists() or not (d / "episode.mp3").exists():
+            print(f"ignoré (pas d'épisode complet) : {d}")
+            continue
+        report = json.loads((d / "report.json").read_text(encoding="utf-8"))
+        eid = "ep_" + uuid.uuid4().hex[:16]
+        storage.put_episode(eid, d)
+        db.import_episode(args.user_id, {**episode_from_report(eid, report, {}),
+                                         "created_at": (d / "episode.mp3").stat().st_mtime})
+        n += 1
+        print(f"importé : {report.get('title')} ({eid})")
+    print(f"{n} épisode(s) importé(s).")
+    return 0
+
+
+def cmd_feedback(args) -> int:
+    import time
+
+    from podcast_engine.server.db import Database
+
+    rows = Database(args.data_dir / "podcast.db").list_feedback()
+    if not rows:
+        print("Aucune remarque pour l'instant.")
+    for r in reversed(rows):
+        when = time.strftime("%d/%m %H:%M", time.localtime(r["created_at"]))
+        where = r["screen"]
+        if r["episode_title"]:
+            pos = f" à {int(r['position_s'] // 60)}:{int(r['position_s'] % 60):02d}" if r["position_s"] else ""
+            where += f" · « {r['episode_title']} »{pos}"
+        print(f"[{when}] {where}\n  {r['text']}\n")
     return 0
 
 
@@ -214,6 +268,10 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_serve(args, settings)
         if args.command == "create-user":
             return cmd_create_user(args)
+        if args.command == "import-episodes":
+            return cmd_import_episodes(args)
+        if args.command == "feedback":
+            return cmd_feedback(args)
         if args.command == "voice-samples":
             return cmd_voice_samples(args, settings)
         if args.command == "generate":

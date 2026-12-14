@@ -106,6 +106,13 @@ class PlanChange(BaseModel):
     plan: str
 
 
+class FeedbackIn(BaseModel):
+    screen: str = Field(..., min_length=1, max_length=40)
+    text: str = Field(..., min_length=1, max_length=2000)
+    episode_id: str | None = Field(None, max_length=40)
+    position_s: float | None = Field(None, ge=0)
+
+
 class Moderation(BaseModel):
     action: Literal["restore", "remove"]
 
@@ -532,6 +539,17 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
     @app.delete("/v1/users/{uid}/block", status_code=status.HTTP_204_NO_CONTENT)
     def unblock(uid: str, user: dict = Depends(current_user)):
         db.block(user["id"], uid, False)
+
+    # --- Remarques de bêta -------------------------------------------------------------------
+
+    @app.post("/v1/feedback", status_code=status.HTTP_201_CREATED)
+    def feedback(body: FeedbackIn, user: dict = Depends(current_user)):
+        """Bouton « Noter une remarque » : l'écran, l'épisode et la minute sont gardés avec le texte."""
+        return db.add_feedback(user["id"], body.screen, body.text.strip(), body.episode_id, body.position_s)
+
+    @app.get("/v1/admin/feedback", dependencies=[Depends(require_admin)])
+    def admin_feedback():
+        return db.list_feedback()
 
     # --- Administration -----------------------------------------------------------------
 
