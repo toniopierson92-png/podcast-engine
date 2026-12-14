@@ -183,6 +183,9 @@ def write_script(llm: LLMProvider, *, subject: str, title: str, level: str, writ
         )
         part = None
         target = sum(s.target_words for s in batch)
+        prompt += (f"\n\nLongueur : {target} mots au total pour ces scènes, et jamais moins de "
+                   f"{round(target * 0.97)}. Un script trop court est refusé et réécrit : développe "
+                   "les exemples, les anecdotes et les explications du dossier plutôt que de résumer.")
         for attempt in range(2 if len(batches) > 1 else 1):
             res = llm.generate(LLMRequest(task="script", prompt=prompt, system=SYSTEM, model=model,
                                           json_schema=script_schema(names), thinking=thinking,

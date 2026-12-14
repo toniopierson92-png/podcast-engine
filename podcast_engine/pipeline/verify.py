@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import logging
+import re
+
 from podcast_engine.models import Script
 from podcast_engine.pipeline.dossier import dossier_for_prompt
 from podcast_engine.providers.base import LLMProvider, LLMRequest
+
+log = logging.getLogger(__name__)
 
 VERIFY_SCHEMA = {
     "type": "object",
@@ -39,17 +44,37 @@ def _numbered(script: Script) -> str:
     return "\n".join(rows)
 
 
+def looks_factual(script: Script) -> bool:
+    """Le script contient-il des faits vérifiables (chiffres, dates, noms propres) ?"""
+    text = " ".join(l.text for sc in script.scenes for l in sc.lines)
+    names = re.findall(r"(?<![.!?»:]\s)(?<!^)\b[A-ZÀ-Ý][a-zà-ÿ]{2,}", text)
+    return bool(re.search(r"\d", text)) or len(names) >= 3
+
+
 def verify_script(llm: LLMProvider, script: Script, dossier: dict, model: str,
                   thinking: str | None, tracker) -> tuple[Script, dict]:
     prompt = (
         "Vérifie le script ci-dessous. Chaque réplique est identifiée par [scène:index].\n\n"
         f"Script :\n{_numbered(script)}\n\nDossier de fond :\n{dossier_for_prompt(dossier)}"
     )
-    res = llm.generate(LLMRequest(task="verify", prompt=prompt, system=SYSTEM, model=model,
-                                  json_schema=VERIFY_SCHEMA, thinking=thinking,
-                                  hints={"script": script}))
-    tracker.add("verify", model, res.usage)
-    return apply_verification(script, res.data.get("claims", []))
+    claims: list[dict] = []
+    for attempt in range(2):
+        res = llm.generate(LLMRequest(task="verify", prompt=prompt, system=SYSTEM, model=model,
+                                      json_schema=VERIFY_SCHEMA, thinking=thinking,
+                                      hints={"script": script}))
+        tracker.add("verify", model, res.usage)
+        claims = res.data.get("claims", []) if isinstance(res.data, dict) else []
+        if claims or not looks_factual(script):
+            break
+        # Liste vide alors que le script contient des dates et des noms : on redemande une fois.
+        prompt += ("\n\nATTENTION : ta réponse précédente ne listait aucune affirmation, alors que le "
+                   "script contient des dates, des chiffres et des noms. Liste CHAQUE affirmation "
+                   "factuelle, même celles que le dossier soutient (status = supported).")
+    script, report = apply_verification(script, claims)
+    report["complete"] = bool(claims) or not looks_factual(script)
+    if not report["complete"]:
+        log.warning("Vérification incomplète : aucune affirmation contrôlée.")
+    return script, report
 
 
 def apply_verification(script: Script, claims: list[dict]) -> tuple[Script, dict]:

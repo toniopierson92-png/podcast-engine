@@ -117,6 +117,8 @@ def generate(params: EpisodeParams, providers: Providers, settings: Settings,
                                                     th.get("verify"), tracker)
         progress.info(f"{verification['claims_checked']} affirmations vérifiées, "
                       f"{verification['corrected']} corrigées, {verification['removed']} supprimées")
+        if not verification.get("complete", True):
+            progress.warn("Vérification des faits incomplète : aucune affirmation n'a pu être contrôlée.")
         warnings += script_step.enforce_voice_limits(script, [c.name for c in params.characters])
         scripts.set(script_key, {"script": script.to_dict(), "verification": verification,
                                  "costs": tracker.export({"script", "verify"})},

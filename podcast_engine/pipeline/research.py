@@ -18,7 +18,8 @@ SOURCE_GUIDANCE = {
     "autre": "Privilégie les sources institutionnelles et les médias reconnus.",
 }
 COMMON_GUIDANCE = (
-    "Appuie chaque fait important sur au moins 3 sources indépendantes. "
+    "Une ou deux recherches Google bien ciblées suffisent : chaque recherche est facturée. "
+    "Appuie chaque fait important sur au moins 2 sources indépendantes. "
     "N'utilise jamais un forum, un réseau social ou un site de questions-réponses comme source "
     "principale. Signale les points incertains ou disputés."
 )

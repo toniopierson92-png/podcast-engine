@@ -16,7 +16,7 @@ tts = "gemini-3.8-flash-lite-tts"
 plan = "low"
 research = "low"
 dossier = "low"
-script = "medium"
+script = "low"  # « medium » coûtait ~0,09 $ de plus par épisode de 5 min (réflexion facturée)
 verify = "low"
 
 # Qualité de voix (--voice-quality). Standard par défaut : à l'écoute, pas de différence nette avec premium.

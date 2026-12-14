@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 from podcast_engine.providers.base import LLMProvider, LLMRequest
 
-QUESTIONS_BY_DURATION = {3: 3, 5: 4, 10: 6, 20: 8, 30: 10, 60: 14}
+QUESTIONS_BY_DURATION = {3: 2, 5: 3, 10: 5, 20: 7, 30: 9, 60: 12}
 REQUIRED_ANGLES = [
     "définition simple",
     "histoire et origines",
