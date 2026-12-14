@@ -396,8 +396,11 @@ class Database:
             age = now - row["created_at"]
             if (query_is_news or row["topic_type"] == "actualite") and age > news_max_age_s:
                 continue
-            score = len(words & topic_words(row["search_text"])) / len(words)
-            if score >= min_score:
+            matched = len(words & topic_words(row["search_text"]))
+            score = matched / len(words)
+            # Au moins deux mots en commun (ou tous, pour un sujet d'un seul mot) : un mot
+            # générique seul (« guerre », « chute », « histoire ») ne suffit pas.
+            if score >= min_score and matched >= min(2, len(words)):
                 scored.append({**row, "score": round(score, 2)})
         scored.sort(key=lambda r: (r["score"], r["listens"]), reverse=True)
         return scored[:limit]

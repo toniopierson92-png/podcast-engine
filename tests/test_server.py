@@ -352,3 +352,24 @@ def test_existing_subject_is_proposed_before_creating(episode):
     # Un épisode privé n'est jamais proposé.
     client.patch(f"/v1/episodes/{eid}", headers=h, json={"public": False})
     assert client.get("/v1/similar?subject=La couleur du ciel", headers=h2).json() == []
+
+
+
+def test_similar_ignores_a_single_generic_word_in_common(server):
+    from podcast_engine.text_utils import topic_words
+
+    _, app = server
+    db = app.state.db
+    user, _ = db.create_user("A", 0, "plus")
+    for i, subject in enumerate(["La guerre de Cent Ans", "La chute de Constantinople", "L'histoire du chocolat",
+                                 "Pourquoi le ciel est bleu"]):
+        db._conn.execute("INSERT INTO episodes (id, user_id, job_id, title, created_at, search_text) "
+                         "VALUES (?,?,?,?,?,?)", (f"ep{i}", user["id"], "j", subject, 1e10,
+                                                  " ".join(sorted(topic_words(subject)))))
+    find = lambda q: [r["id"] for r in db.similar("x", topic_words(q), min_score=0.5, limit=3,
+                                                   max_age_s=1e12, news_max_age_s=1e12)]
+    assert find("La guerre en Ukraine") == []
+    assert find("La chute de Rome") == []
+    assert find("Histoire de la bourse") == []
+    assert find("La couleur du ciel bleu") == ["ep3"]
+    assert find("Constantinople") == ["ep1"]
