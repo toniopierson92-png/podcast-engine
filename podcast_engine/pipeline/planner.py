@@ -105,7 +105,9 @@ def build_plan(llm: LLMProvider, subject: str, duration: int, level: str, model:
         f"le sujet, affiché en très grand sur la pochette (keyword, ex. « 1453 », « Ciel bleu »).\n"
         f"4. Découpe le sujet en exactement {n} sous-questions de recherche, précises et "
         f"autonomes (chacune compréhensible seule), adaptées au niveau. Couvre au mieux ces "
-        f"angles : {', '.join(REQUIRED_ANGLES)}."
+        f"angles : {', '.join(REQUIRED_ANGLES)}. La dernière sous-question porte TOUJOURS sur "
+        f"les idées reçues et les erreurs fréquentes à propos du sujet (ce que beaucoup croient "
+        f"à tort, et ce que disent réellement les historiens ou les scientifiques)."
     )
     res = llm.generate(LLMRequest(task="plan", prompt=prompt, system=SYSTEM, model=model,
                                   json_schema=plan_schema(), thinking=thinking,

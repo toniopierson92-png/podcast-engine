@@ -32,7 +32,9 @@ SYSTEM = (
     "status = supported si le dossier la soutient ; corrected si une correction s'appuyant sur le "
     "dossier est possible (donne alors la réplique entière corrigée dans new_text) ; removed si "
     "rien dans le dossier ne la soutient (donne dans new_text la réplique réécrite sans "
-    "l'affirmation, ou une chaîne vide pour supprimer la réplique). Garde le style oral."
+    "l'affirmation, ou une chaîne vide pour supprimer la réplique). Garde le style oral. "
+    "Si une affirmation reprend une idée reçue que le dossier présente comme fausse ou discutée, "
+    "elle n'est PAS soutenue : corrige-la d'après le dossier."
 )
 
 

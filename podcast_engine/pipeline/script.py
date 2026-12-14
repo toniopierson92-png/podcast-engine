@@ -126,6 +126,10 @@ def _common_rules(params_level: str, writing: str, sensitive: bool) -> str:
         f"Indications de jeu autorisées, avec parcimonie (au plus une toutes les 4 répliques) : {tags}. "
         "Aucune autre indication entre crochets.",
         "Respecte la longueur visée de chaque scène (environ 150 mots par minute).",
+        "Si le dossier signale une idée reçue, ne la présente jamais comme vraie : corrige-la "
+        "explicitement, c'est souvent le moment le plus intéressant pour l'auditeur.",
+        "On vouvoie l'auditeur du début à la fin. Style naturel et sobre : évite l'emphase et ne "
+        "répète pas les mêmes superlatifs (« absolument », « vertigineux », « incroyable »).",
     ]
     if sensitive:
         rules.append("Sujet sensible : ton neutre et factuel, appui sur les sources institutionnelles, "
@@ -183,8 +187,8 @@ def write_script(llm: LLMProvider, *, subject: str, title: str, level: str, writ
         )
         part = None
         target = sum(s.target_words for s in batch)
-        prompt += (f"\n\nLongueur : {target} mots au total pour ces scènes, et jamais moins de "
-                   f"{round(target * 0.97)}. Un script trop court est refusé et réécrit : développe "
+        prompt += (f"\n\nLongueur : vise {round(target * 1.05)} mots au total pour ces scènes, et jamais "
+                   f"moins de {target}. Un script trop court est refusé et réécrit : développe "
                    "les exemples, les anecdotes et les explications du dossier plutôt que de résumer.")
         for attempt in range(2 if len(batches) > 1 else 1):
             res = llm.generate(LLMRequest(task="script", prompt=prompt, system=SYSTEM, model=model,
