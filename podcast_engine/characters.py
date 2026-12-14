@@ -52,7 +52,7 @@ def resolve_characters(fmt: str, overrides: list[dict] | None = None) -> list[Ch
         if missing:
             raise CharacterError(f"Personnage incomplet ({', '.join(missing)} manquant) : {c}")
         chars.append(Character.from_dict(c))
-    validate_characters(chars)
+    validate_characters(chars, solo=(fmt == "conference"))
     # Le présentateur toujours en premier.
     chars.sort(key=lambda c: c.role != PRESENTER)
     return chars
@@ -77,12 +77,15 @@ def apply_revoice(current: list[Character], overrides: list[dict]) -> list[Chara
         for field in ("voice", "tone", "pace"):
             if over.get(field):
                 setattr(target, field, str(over[field]).strip())
-    validate_characters(result)
+    validate_characters(result, solo=len(result) == 1)
     return result
 
 
-def validate_characters(chars: list[Character]) -> None:
-    if not 2 <= len(chars) <= 3:
+def validate_characters(chars: list[Character], solo: bool = False) -> None:
+    if solo:
+        if len(chars) != 1:
+            raise CharacterError("Le format conférence a un seul orateur.")
+    elif not 2 <= len(chars) <= 3:
         raise CharacterError("Il faut 2 ou 3 personnages : 1 présentateur et 1 ou 2 intervenants.")
     presenters = [c for c in chars if c.role == PRESENTER]
     if len(presenters) != 1:

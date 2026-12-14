@@ -39,3 +39,10 @@ def test_revoice_changes_voice_but_keeps_names():
     assert next(c for c in new if c.name == "Thomas").voice == "Fenrir"
     with pytest.raises(CharacterError):
         apply_revoice(chars, [{"name": "Inconnu", "voice": "Fenrir"}])
+
+
+def test_conference_has_a_single_speaker():
+    chars = resolve_characters("conference")
+    assert len(chars) == 1 and chars[0].role == "presentateur"
+    with pytest.raises(CharacterError, match="seul orateur"):
+        resolve_characters("conference", [{}, {"name": "B", "role": "expert", "voice": "Puck"}])

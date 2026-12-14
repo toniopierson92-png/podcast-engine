@@ -81,6 +81,8 @@ class MockLLM(LLMProvider):
             "topic_type": "actualite" if "actualité" in subject.lower() else "intemporel",
             "domain": "sciences_sante",
             "title": subject[:60],
+            "category": "sciences",
+            "keyword": subject.split()[-1][:20] if subject.split() else "Sujet",
             "questions": [f"{angles[i % len(angles)]} : {subject} ?" for i in range(n)],
         }
 

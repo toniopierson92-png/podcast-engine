@@ -30,7 +30,7 @@ def test_public_endpoints(server):
     assert client.get("/health").json()["status"] == "ok"
     assert len(client.get("/v1/voices").json()) == 30
     assert {f["id"] for f in client.get("/v1/formats").json()} == {
-        "duo_complice", "interview_expert", "debat", "table_ronde"}
+        "duo_complice", "interview_expert", "debat", "table_ronde", "conference"}
 
 
 def test_auth_required_and_admin_only(server):

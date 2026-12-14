@@ -9,7 +9,7 @@ from podcast_engine.models import Character, Script
 from podcast_engine.text_utils import tags_to_transcript
 
 SCENE_TITLES = {"intro": "Introduction", "dialogue": "Échange", "trio": "Table ronde",
-                "conclusion": "Conclusion"}
+                "monologue": "Chapitre", "conclusion": "Conclusion"}
 
 
 def write_json(path: Path, data) -> None:

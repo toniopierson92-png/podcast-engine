@@ -8,7 +8,7 @@ from dataclasses import dataclass, field
 
 from podcast_engine.providers.base import LLMProvider, LLMRequest
 
-QUESTIONS_BY_DURATION = {5: 4, 10: 6, 20: 8, 30: 10}
+QUESTIONS_BY_DURATION = {3: 3, 5: 4, 10: 6, 20: 8, 30: 10, 60: 14}
 REQUIRED_ANGLES = [
     "définition simple",
     "histoire et origines",
@@ -20,6 +20,12 @@ REQUIRED_ANGLES = [
 ]
 TOPIC_TYPES = ["intemporel", "standard", "actualite"]
 DOMAINS = ["sciences_sante", "histoire_culture", "actualite", "autre"]
+
+
+def category_ids() -> list[str]:
+    from podcast_engine.config import load_toml
+
+    return [c["id"] for c in load_toml("categories.toml")["categories"]]
 
 # Filet de sécurité local, avant tout appel : sujets manifestement dangereux.
 _BLOCKLIST = [
@@ -39,12 +45,21 @@ class InvestigationPlan:
     domain: str
     sensitive: bool
     questions: list[str] = field(default_factory=list)
+    category: str = "autres"
+    keyword: str = ""
 
     def to_dict(self) -> dict:
         return self.__dict__.copy()
 
 
-PLAN_SCHEMA = {
+def plan_schema() -> dict:
+    schema = dict(_PLAN_SCHEMA)
+    schema["properties"] = dict(_PLAN_SCHEMA["properties"])
+    schema["properties"]["category"] = {"type": "string", "enum": category_ids()}
+    return schema
+
+
+_PLAN_SCHEMA = {
     "type": "object",
     "properties": {
         "allowed": {"type": "boolean"},
@@ -54,8 +69,10 @@ PLAN_SCHEMA = {
         "domain": {"type": "string", "enum": DOMAINS},
         "title": {"type": "string"},
         "questions": {"type": "array", "items": {"type": "string"}},
+        "keyword": {"type": "string"},
     },
-    "required": ["allowed", "sensitive", "topic_type", "domain", "title", "questions"],
+    "required": ["allowed", "sensitive", "topic_type", "domain", "title", "questions", "category",
+                 "keyword"],
 }
 
 SYSTEM = (
@@ -83,13 +100,15 @@ def build_plan(llm: LLMProvider, subject: str, duration: int, level: str, model:
         f"actualité tragique).\n"
         f"2. Classe-le : topic_type = intemporel (ne change pas), standard, ou actualite "
         f"(évolue vite) ; domain = sciences_sante, histoire_culture, actualite ou autre.\n"
-        f"3. Propose un titre d'épisode court et accrocheur.\n"
+        f"3. Propose un titre d'épisode court et accrocheur, la catégorie qui convient le mieux "
+        f"(category, « autres » si aucune ne convient) et un mot-clé de 1 ou 2 mots qui résume "
+        f"le sujet, affiché en très grand sur la pochette (keyword, ex. « 1453 », « Ciel bleu »).\n"
         f"4. Découpe le sujet en exactement {n} sous-questions de recherche, précises et "
         f"autonomes (chacune compréhensible seule), adaptées au niveau. Couvre au mieux ces "
         f"angles : {', '.join(REQUIRED_ANGLES)}."
     )
     res = llm.generate(LLMRequest(task="plan", prompt=prompt, system=SYSTEM, model=model,
-                                  json_schema=PLAN_SCHEMA, thinking=thinking,
+                                  json_schema=plan_schema(), thinking=thinking,
                                   hints={"subject": subject, "n_questions": n}))
     tracker.add("plan", model, res.usage)
     data = res.data
@@ -100,5 +119,8 @@ def build_plan(llm: LLMProvider, subject: str, duration: int, level: str, model:
         raise RuntimeError("Le plan d'enquête est vide.")
     topic_type = data.get("topic_type") if data.get("topic_type") in TOPIC_TYPES else "standard"
     domain = data.get("domain") if data.get("domain") in DOMAINS else "autre"
+    category = data.get("category") if data.get("category") in category_ids() else "autres"
+    keyword = (data.get("keyword") or "").strip()[:24] or (data.get("title") or subject)[:24]
     return InvestigationPlan(title=data.get("title") or subject, topic_type=topic_type,
-                             domain=domain, sensitive=bool(data.get("sensitive")), questions=questions)
+                             domain=domain, sensitive=bool(data.get("sensitive")), questions=questions,
+                             category=category, keyword=keyword)

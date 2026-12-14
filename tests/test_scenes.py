@@ -24,6 +24,10 @@ def test_skeleton_respects_two_voices(fmt, duration):
             assert presenter in s.speakers
         else:
             assert s.kind == "trio"
+    if fmt == "conference":
+        assert all(s.speakers == [presenter] for s in scenes)
+    # L'intro et la conclusion restent courtes, même pour une heure.
+    assert scenes[0].target_words <= 300 and scenes[-1].target_words <= 260
     # Tous les intervenants ont la parole.
     assert {n for s in scenes for n in s.speakers} == {c.name for c in chars}
     assert abs(sum(s.target_words for s in scenes) - duration * 150) <= len(scenes)
@@ -91,3 +95,15 @@ def test_mock_tts_rejects_three_voices():
     turns = [TTSTurn("A", "un"), TTSTurn("B", "deux"), TTSTurn("C", "trois")]
     with pytest.raises(ValueError):
         tts.synthesize(turns, {"A": "Kore", "B": "Puck", "C": "Charon"}, "mock")
+
+
+def test_long_script_is_written_in_batches():
+    from podcast_engine.pipeline.script import MAX_WORDS_PER_CALL, batch_skeleton
+
+    chars = resolve_characters("debat")
+    skeleton = plan_scenes(chars, 60, 150, trio_scene=True)
+    batches = batch_skeleton(skeleton)
+    assert len(batches) >= 3
+    assert [s.id for b in batches for s in b] == [s.id for s in skeleton]
+    assert all(sum(s.target_words for s in b) <= MAX_WORDS_PER_CALL or len(b) == 1 for b in batches)
+    assert len(batch_skeleton(plan_scenes(chars, 10, 150, True))) == 1

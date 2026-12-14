@@ -1,0 +1,19 @@
+# Catégories des épisodes. Le moteur classe chaque épisode dans l'une d'elles.
+# Liste de départ, à remplacer par la liste définitive : seul ce fichier change.
+# Les couleurs de l'appli sont gérées côté appli (voir le canvas de design).
+
+categories = [
+  { id = "histoire", label = "Histoire" },
+  { id = "economie", label = "Économie" },
+  { id = "finance", label = "Finance" },
+  { id = "geopolitique", label = "Géopolitique" },
+  { id = "philosophie", label = "Philosophie" },
+  { id = "politique", label = "Politique" },
+  { id = "sciences", label = "Sciences" },
+  { id = "sante", label = "Santé" },
+  { id = "technologie", label = "Technologie" },
+  { id = "culture", label = "Culture et arts" },
+  { id = "societe", label = "Société" },
+  { id = "sport", label = "Sport" },
+  { id = "autres", label = "Autres" },
+]

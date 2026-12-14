@@ -5,9 +5,9 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from typing import Any
 
-DURATIONS = (5, 10, 20, 30)
+DURATIONS = (3, 5, 10, 20, 30, 60)
 LEVELS = ("debutant", "intermediaire", "expert")
-FORMATS = ("duo_complice", "interview_expert", "debat", "table_ronde")
+FORMATS = ("duo_complice", "interview_expert", "debat", "table_ronde", "conference")
 ROLES = ("presentateur", "expert", "sceptique", "temoin", "debutant_curieux", "chroniqueur")
 TONES = ("serieux", "complice", "humoristique", "chaleureux", "neutre", "passionne")
 PACES = ("pose", "normal", "dynamique")

@@ -41,3 +41,11 @@ characters = [
   { name = "Paul", role = "expert", voice = "Sadaltager", tone = "serieux", pace = "pose" },
   { name = "Inès", role = "debutant_curieux", voice = "Leda", tone = "complice", pace = "dynamique" },
 ]
+
+[conference]
+label = "Conférence"
+writing = "Conférence à une seule voix : l'orateur parle seul du début à la fin, comme un conférencier passionné qui raconte, pose lui-même les questions que l'auditeur se pose et y répond, avec des exemples concrets et des transitions claires entre les chapitres."
+trio_scene = false
+characters = [
+  { name = "Élise", role = "presentateur", voice = "Sulafat", tone = "passionne", pace = "normal" },
+]

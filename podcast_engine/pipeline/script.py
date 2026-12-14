@@ -15,7 +15,9 @@ log = logging.getLogger(__name__)
 LENGTH_TOLERANCE = 0.10
 # Un script trop court donne un épisode trop court : on corrige dès -5 %.
 SHORT_TOLERANCE = 0.05
-BODY_SCENES = {5: 2, 10: 3, 20: 5, 30: 7}
+BODY_SCENES = {3: 1, 5: 2, 10: 3, 20: 5, 30: 7, 60: 12}
+# Au-delà, le script est écrit en plusieurs appels (par groupes de chapitres).
+MAX_WORDS_PER_CALL = 3500
 
 ROLE_WRITING = {
     "presentateur": "guide la conversation, relance, reformule simplement et pose les questions que "
@@ -36,12 +38,13 @@ LEVEL_WRITING = {
 
 def plan_scenes(characters: list[Character], duration: int, words_per_minute: int,
                 trio_scene: bool) -> list[Scene]:
-    """Squelette du script : intro (présentateur seul), dialogues à 2, conclusion."""
+    """Squelette du script : intro (présentateur seul), dialogues à 2, conclusion.
+    Avec un seul personnage (conférence), toutes les scènes sont des monologues."""
     total = duration * words_per_minute
     presenter = next(c for c in characters if c.role == PRESENTER)
     guests = [c for c in characters if c is not presenter]
-    intro_w = max(60, round(total * 0.08))
-    outro_w = max(50, round(total * 0.07))
+    intro_w = min(300, max(60, round(total * 0.08)))
+    outro_w = min(260, max(50, round(total * 0.07)))
     trio_w = round(total * 0.10) if (trio_scene and len(guests) == 2 and duration >= 10) else 0
     n_body = BODY_SCENES.get(duration, 3)
     if len(guests) == 2 and n_body < 2:
@@ -51,9 +54,13 @@ def plan_scenes(characters: list[Character], duration: int, words_per_minute: in
 
     scenes = [Scene(id="s01", kind="intro", speakers=[presenter.name], target_words=intro_w)]
     for i in range(n_body):
-        guest = guests[i % len(guests)]
-        scenes.append(Scene(id=f"s{len(scenes) + 1:02d}", kind="dialogue",
-                            speakers=[presenter.name, guest.name], target_words=per_scene))
+        if guests:
+            guest = guests[i % len(guests)]
+            scenes.append(Scene(id=f"s{len(scenes) + 1:02d}", kind="dialogue",
+                                speakers=[presenter.name, guest.name], target_words=per_scene))
+        else:
+            scenes.append(Scene(id=f"s{len(scenes) + 1:02d}", kind="monologue",
+                                speakers=[presenter.name], target_words=per_scene))
     if trio_w:
         scenes.append(Scene(id=f"s{len(scenes) + 1:02d}", kind="trio",
                             speakers=[presenter.name] + [g.name for g in guests],
@@ -114,6 +121,8 @@ def _common_rules(params_level: str, writing: str, sensitive: bool) -> str:
         "La scène d'intro est un monologue du présentateur : il accueille, présente le sujet et "
         "les invités, et précise brièvement que ce podcast est généré par intelligence artificielle.",
         "La conclusion est dite par le présentateur seul : il résume les points clés et remercie.",
+        "Chaque scène est un chapitre : donne-lui dans « focus » un titre court et parlant "
+        "(3 à 6 mots), affiché dans le lecteur. Pas de numéro dans le titre.",
         f"Indications de jeu autorisées, avec parcimonie (au plus une toutes les 4 répliques) : {tags}. "
         "Aucune autre indication entre crochets.",
         "Respecte la longueur visée de chaque scène (environ 150 mots par minute).",
@@ -124,22 +133,74 @@ def _common_rules(params_level: str, writing: str, sensitive: bool) -> str:
     return "\n".join(f"- {r}" for r in rules)
 
 
+def batch_skeleton(skeleton: list[Scene], max_words: int = MAX_WORDS_PER_CALL) -> list[list[Scene]]:
+    """Groupes de scènes consécutives d'au plus `max_words` mots visés (un appel par groupe)."""
+    batches: list[list[Scene]] = []
+    current: list[Scene] = []
+    words = 0
+    for sc in skeleton:
+        if current and words + sc.target_words > max_words:
+            batches.append(current)
+            current, words = [], 0
+        current.append(sc)
+        words += sc.target_words
+    if current:
+        batches.append(current)
+    return batches
+
+
+def _story_so_far(scenes: list[Scene]) -> str:
+    """Rappel des chapitres déjà écrits, pour la continuité entre les appels."""
+    rows = [f"- {s.id} « {s.focus or s.kind} » : " + " / ".join(
+        f"{l.speaker} : {l.text[:90]}" for l in s.lines[-2:]) for s in scenes]
+    return "\n".join(rows)
+
+
 def write_script(llm: LLMProvider, *, subject: str, title: str, level: str, writing: str,
                  sensitive: bool, characters: list[Character], skeleton: list[Scene], dossier: dict,
                  model: str, thinking: str | None, tracker) -> Script:
+    """Écrit le script. Un long épisode (1 h) est écrit en plusieurs appels, groupe de
+    chapitres par groupe de chapitres, chaque appel recevant un rappel de ce qui précède."""
     names = [c.name for c in characters]
-    prompt = (
-        f"Sujet : « {subject} » — titre proposé : « {title} »\n\n"
-        f"Personnages :\n{_characters_text(characters)}\n\n"
-        f"Scènes à écrire (dans cet ordre) :\n{_skeleton_text(skeleton)}\n\n"
-        f"Règles :\n{_common_rules(level, writing, sensitive)}\n\n"
-        f"Dossier de fond (seule source autorisée) :\n{dossier_for_prompt(dossier)}"
-    )
-    res = llm.generate(LLMRequest(task="script", prompt=prompt, system=SYSTEM, model=model,
-                                  json_schema=script_schema(names), thinking=thinking,
-                                  hints={"skeleton": skeleton, "title": title}))
-    tracker.add("script", model, res.usage)
-    return merge_with_skeleton(res.data, skeleton, names)
+    batches = batch_skeleton(skeleton)
+    done: list[Scene] = []
+    final_title = title
+    for i, batch in enumerate(batches):
+        context = ""
+        if len(batches) > 1:
+            context = (f"Ce script est écrit en {len(batches)} parties ; tu écris la partie {i + 1}. "
+                       f"N'écris QUE les scènes listées ci-dessous.\n")
+            if done:
+                context += ("Chapitres déjà écrits (ne les répète pas, enchaîne naturellement, "
+                            f"sans nouvelle introduction) :\n{_story_so_far(done)}\n")
+            context += "\n"
+        prompt = (
+            f"Sujet : « {subject} » — titre proposé : « {title} »\n\n{context}"
+            f"Personnages :\n{_characters_text(characters)}\n\n"
+            f"Scènes à écrire (dans cet ordre) :\n{_skeleton_text(batch)}\n\n"
+            f"Règles :\n{_common_rules(level, writing, sensitive)}\n\n"
+            f"Dossier de fond (seule source autorisée) :\n{dossier_for_prompt(dossier)}"
+        )
+        part = None
+        target = sum(s.target_words for s in batch)
+        for attempt in range(2 if len(batches) > 1 else 1):
+            res = llm.generate(LLMRequest(task="script", prompt=prompt, system=SYSTEM, model=model,
+                                          json_schema=script_schema(names), thinking=thinking,
+                                          hints={"skeleton": batch, "title": title}))
+            tracker.add("script", model, res.usage)
+            part = merge_with_skeleton(res.data, batch, names)
+            dev = (part.word_count() - target) / target if target else 0
+            if -SHORT_TOLERANCE <= dev <= LENGTH_TOLERANCE:
+                break
+            # Épisode long : chaque partie est contrôlée et réécrite une fois si sa longueur dérive.
+            prompt += (f"\n\nATTENTION : ta version précédente faisait {part.word_count()} mots ; "
+                       f"il en faut environ {target} pour ces scènes.")
+        if i == 0 and part.title:
+            final_title = part.title
+        done.extend(part.scenes)
+    script = Script(title=final_title, scenes=done)
+    enforce_voice_limits(script, names)
+    return script
 
 
 def merge_with_skeleton(data: dict, skeleton: list[Scene], names: list[str]) -> Script:
@@ -192,6 +253,11 @@ def adjust_length(llm: LLMProvider, script: Script, *, target_words: int, dossie
     for attempt in range(max_passes):
         dev = length_deviation(script, target_words)
         if -SHORT_TOLERANCE <= dev <= LENGTH_TOLERANCE:
+            break
+        if target_words > MAX_WORDS_PER_CALL * 1.5:
+            # Épisode long : le réécrire d'un coup dépasserait la taille raisonnable d'un appel.
+            progress.info(f"longueur : {script.word_count()} mots pour {target_words} visés "
+                          f"({dev:+.0%}), pas d'ajustement pour un épisode aussi long")
             break
         verb = "allonge" if dev < 0 else "raccourcis"
         progress.info(f"longueur : {script.word_count()} mots pour {target_words} visés "

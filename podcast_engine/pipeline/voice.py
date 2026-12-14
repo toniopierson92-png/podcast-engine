@@ -169,13 +169,18 @@ def synthesize_script(tts: TTSProvider, script: Script, characters: list[Charact
     return [results[s.id] for s in scenes]
 
 
-def join_scenes(paths: list[Path], out: Path, sample_rate: int) -> None:
+def join_scenes(paths: list[Path], out: Path, sample_rate: int) -> list[tuple[float, float]]:
+    """Assemble les scènes et renvoie (début, fin) de chacune, en secondes, dans le fichier voix."""
     pcm = b""
+    bounds: list[tuple[float, float]] = []
     for i, p in enumerate(paths):
         data, rate = read_wav(p)
         if rate != sample_rate:
             raise RuntimeError(f"{p.name} : fréquence inattendue ({rate} Hz)")
         if i:
             pcm += silence(SCENE_GAP_S, sample_rate)
+        start = len(pcm) / 2 / sample_rate
         pcm += data
+        bounds.append((start, len(pcm) / 2 / sample_rate))
     write_wav(out, pcm, sample_rate)
+    return bounds

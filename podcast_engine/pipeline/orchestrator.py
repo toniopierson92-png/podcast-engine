@@ -128,7 +128,8 @@ def generate(params: EpisodeParams, providers: Providers, settings: Settings,
     return _render(out_dir, script, params.characters, params, providers, settings, progress, tracker,
                    extra={"verification": verification, "cache_hits": cache_hits,
                           "dossier_quality": dossier.get("quality"), "warnings": warnings,
-                          "sensitive": plan.sensitive, "topic_type": plan.topic_type})
+                          "sensitive": plan.sensitive, "topic_type": plan.topic_type,
+                          "category": plan.category, "keyword": plan.keyword})
 
 
 def revoice(episode_dir: Path, characters: list[Character], providers: Providers,
@@ -150,6 +151,7 @@ def revoice(episode_dir: Path, characters: list[Character], providers: Providers
     progress.step(f"Nouvelles voix pour « {script.title} » (script réutilisé, aucune recherche)")
     return _render(out_dir, script, characters, params, providers, settings, progress, CostTracker(),
                    extra={"revoice_of": str(episode_dir), "verification": previous.get("verification"),
+                          "category": previous.get("category"), "keyword": previous.get("keyword"),
                           "cache_hits": {"dossier": True, "script": True}, "warnings": []})
 
 
@@ -171,7 +173,7 @@ def _render(out_dir: Path, script: Script, characters: list[Character], params: 
         scenes_dir=work / "scenes", tracker=tracker, progress=progress,
         requests_per_minute=0 if providers.mock else settings.tts_requests_per_minute)
     voice_wav = work / "voice.wav"
-    voice.join_scenes(scene_wavs, voice_wav, settings.sample_rate)
+    bounds = voice.join_scenes(scene_wavs, voice_wav, settings.sample_rate)
 
     progress.step("Montage, normalisation à -16 LUFS et export MP3")
     mp3 = out_dir / "episode.mp3"
@@ -181,6 +183,14 @@ def _render(out_dir: Path, script: Script, characters: list[Character], params: 
                            outro=outro, sample_rate=settings.sample_rate)
     duration_s = probe_duration(mp3)
     target_s = params.duration_min * 60
+    offset = probe_duration(intro) if intro else 0.0
+    spoken = [s for s in script.scenes if s.lines]
+    chapters = []
+    for scene, (start, end) in zip(spoken, bounds):
+        chapters.append({"scene_id": scene.id, "kind": scene.kind,
+                         "title": scene.focus if scene.focus and scene.focus != scene.kind
+                         else {"intro": "Introduction", "conclusion": "Conclusion"}.get(scene.kind, scene.kind),
+                         "start_s": round(start + offset, 2), "end_s": round(end + offset, 2)})
     deviation = (duration_s - target_s) / target_s
 
     report = {
@@ -199,6 +209,7 @@ def _render(out_dir: Path, script: Script, characters: list[Character], params: 
                   "target": params.duration_min * effective_wpm(params.characters, settings.words_per_minute)},
         "scenes": [{"id": s.id, "kind": s.kind, "tts_mode": s.tts_mode,
                     "speakers": s.distinct_speakers(), "words": s.word_count()} for s in script.scenes],
+        "chapters": chapters,
         "director_notes": voice.director_notes(characters),
         "searches": tracker.total_search_queries(),
         "searches_including_cache": tracker.total_search_queries(include_reused=True),

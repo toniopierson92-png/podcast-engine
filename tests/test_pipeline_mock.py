@@ -168,3 +168,15 @@ def test_cli_pace_tone_and_voice_quality(tmp_path, monkeypatch):
     report2 = json.loads(next((tmp_path / "output").glob("*_voix2")).joinpath("report.json").read_text())
     assert report2["models"]["tts"] == "gemini-3.8-flash-tts" and report2["searches"] == 0
     assert main(["formats"]) == 0
+
+
+def test_conference_and_chapters(settings, progress):
+    out = generate(_params("conference", 3), build_providers(settings, mock=True), settings, progress)
+    report = json.loads((out / "report.json").read_text())
+    assert report["duration"]["within_tolerance"]
+    assert {sp for s in report["scenes"] for sp in s["speakers"]} == {"Élise"}
+    chapters = report["chapters"]
+    assert chapters[0]["title"] == "Introduction" and chapters[-1]["title"] == "Conclusion"
+    assert all(a["end_s"] <= b["start_s"] for a, b in zip(chapters, chapters[1:]))
+    assert chapters[-1]["end_s"] <= report["duration"]["actual_s"] + 0.5
+    assert report["category"] and report["keyword"]
