@@ -177,6 +177,7 @@ def test_conference_and_chapters(settings, progress):
     assert {sp for s in report["scenes"] for sp in s["speakers"]} == {"Élise"}
     chapters = report["chapters"]
     assert chapters[0]["title"] == "Introduction" and chapters[-1]["title"] == "Conclusion"
+    assert all(c["title"] not in ("monologue", "dialogue", "trio") for c in chapters)
     assert all(a["end_s"] <= b["start_s"] for a, b in zip(chapters, chapters[1:]))
     assert chapters[-1]["end_s"] <= report["duration"]["actual_s"] + 0.5
     assert report["category"] and report["keyword"]

@@ -13,7 +13,7 @@ from podcast_engine.characters import preset
 from podcast_engine.config import Settings, tts_model_for
 from podcast_engine.costs import CostTracker
 from podcast_engine.models import Character, EpisodeParams, Script, effective_wpm
-from podcast_engine.outputs import transcript_md, write_json
+from podcast_engine.outputs import chapter_fallback, transcript_md, write_json
 from podcast_engine.pipeline import dossier as dossier_step
 from podcast_engine.pipeline import planner, research, script as script_step, verify, voice
 from podcast_engine.progress import Progress
@@ -186,10 +186,10 @@ def _render(out_dir: Path, script: Script, characters: list[Character], params: 
     offset = probe_duration(intro) if intro else 0.0
     spoken = [s for s in script.scenes if s.lines]
     chapters = []
-    for scene, (start, end) in zip(spoken, bounds):
+    for n, (scene, (start, end)) in enumerate(zip(spoken, bounds), 1):
         chapters.append({"scene_id": scene.id, "kind": scene.kind,
                          "title": scene.focus if scene.focus and scene.focus != scene.kind
-                         else {"intro": "Introduction", "conclusion": "Conclusion"}.get(scene.kind, scene.kind),
+                         else chapter_fallback(scene.kind, n),
                          "start_s": round(start + offset, 2), "end_s": round(end + offset, 2)})
     deviation = (duration_s - target_s) / target_s
 
