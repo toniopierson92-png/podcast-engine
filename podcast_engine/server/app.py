@@ -87,6 +87,10 @@ class Progress(BaseModel):
     completed: bool = False
 
 
+class ProfileIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=40)
+
+
 class PlaylistIn(BaseModel):
     name: str = Field(..., min_length=1, max_length=60)
 
@@ -343,6 +347,18 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
         created = len(db.my_episodes(user["id"], 10_000, 0))
         return {**public_user(user), "plan_details": plan_of(user), "episodes_created": created,
                 "listening_seconds": round(db.listening_seconds(user["id"])), "ledger": db.ledger(user["id"], 20)}
+
+    @app.patch("/v1/me")
+    def update_me(body: ProfileIn, user: dict = Depends(current_user)):
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(422, "Ton nom ne peut pas être vide.")
+        db.rename_user(user["id"], name)
+        return me(db.get_user(user["id"]))
+
+    @app.delete("/v1/me", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_me(user: dict = Depends(current_user)):
+        db.delete_user(user["id"])
 
     @app.post("/v1/estimate")
     def estimate_cost(body: EstimateRequest, user: dict = Depends(current_user)):

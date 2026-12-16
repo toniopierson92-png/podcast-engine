@@ -195,6 +195,24 @@ class Database:
         return self._one("SELECT id, name, credits, monthly_tokens, tokens_month, plan, created_at FROM users WHERE token_hash=?",
                          (hash_token(token),))
 
+    def rename_user(self, uid: str, name: str) -> None:
+        with self.tx() as c:
+            c.execute("UPDATE users SET name=? WHERE id=?", (name, uid))
+
+    def delete_user(self, uid: str) -> None:
+        """Suppression de compte demandée depuis l'appli : le jeton ne marche plus, les épisodes sont retirés
+        et les données personnelles (playlists, écoutes, abonnements, enregistrés) sont effacées."""
+        with self.tx() as c:
+            c.execute("UPDATE users SET name='Compte supprimé', token_hash=?, credits=0, monthly_tokens=0 WHERE id=?",
+                      ("deleted:" + secrets.token_hex(16), uid))
+            c.execute("UPDATE episodes SET status='removed', is_public=0 WHERE user_id=?", (uid,))
+            c.execute("DELETE FROM playlist_items WHERE playlist_id IN (SELECT id FROM playlists WHERE user_id=?)", (uid,))
+            c.execute("DELETE FROM playlists WHERE user_id=?", (uid,))
+            c.execute("DELETE FROM saves WHERE user_id=?", (uid,))
+            c.execute("DELETE FROM listens WHERE user_id=?", (uid,))
+            c.execute("DELETE FROM follows WHERE follower_id=? OR followee_id=?", (uid, uid))
+            c.execute("DELETE FROM blocks WHERE user_id=?", (uid,))
+
     def add_credits(self, uid: str, delta: int, reason: str, job_id: str | None = None) -> dict:
         with self.tx() as c:
             cur = c.execute("UPDATE users SET credits = credits + ? WHERE id=?", (delta, uid))

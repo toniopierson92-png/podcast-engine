@@ -50,6 +50,8 @@ export default function RootLayout() {
                     <Stack.Screen name="generation/[id]" options={{ presentation: 'modal' }} />
                     <Stack.Screen name="reglages" />
                     <Stack.Screen name="playlist/[id]" />
+                    <Stack.Screen name="aide" />
+                    <Stack.Screen name="legal/[doc]" />
                   </Stack>
                   <Gate />
                   <FeedbackButton />

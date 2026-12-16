@@ -1,19 +1,20 @@
 # Catégories des épisodes. Le moteur classe chaque épisode dans l'une d'elles.
 # Liste de départ, à remplacer par la liste définitive : seul ce fichier change.
+# « short » : nom abrégé affiché en très grand sur les cartes de la Recherche (6 lettres au plus, idéalement).
 # Les couleurs de l'appli sont gérées côté appli (voir le canvas de design).
 
 categories = [
-  { id = "histoire", label = "Histoire" },
-  { id = "economie", label = "Économie" },
-  { id = "finance", label = "Finance" },
-  { id = "geopolitique", label = "Géopolitique" },
-  { id = "philosophie", label = "Philosophie" },
-  { id = "politique", label = "Politique" },
-  { id = "sciences", label = "Sciences" },
-  { id = "sante", label = "Santé" },
-  { id = "technologie", label = "Technologie" },
-  { id = "culture", label = "Culture et arts" },
-  { id = "societe", label = "Société" },
-  { id = "sport", label = "Sport" },
-  { id = "autres", label = "Autres" },
+  { id = "histoire", label = "Histoire", short = "Histo" },
+  { id = "economie", label = "Économie", short = "Éco" },
+  { id = "finance", label = "Finance", short = "Finance" },
+  { id = "geopolitique", label = "Géopolitique", short = "Géopo" },
+  { id = "philosophie", label = "Philosophie", short = "Philo" },
+  { id = "politique", label = "Politique", short = "Polit" },
+  { id = "sciences", label = "Sciences", short = "Sciences" },
+  { id = "sante", label = "Santé", short = "Santé" },
+  { id = "technologie", label = "Technologie", short = "Tech" },
+  { id = "culture", label = "Culture et arts", short = "Culture" },
+  { id = "societe", label = "Société", short = "Socio" },
+  { id = "sport", label = "Sport", short = "Sport" },
+  { id = "autres", label = "Autres", short = "Autres" },
 ]

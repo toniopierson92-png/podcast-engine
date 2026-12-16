@@ -3,6 +3,7 @@ import { setAudioModeAsync, useAudioPlayer, useAudioPlayerStatus } from 'expo-au
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useApi, type Chapter, type EpisodeDetail } from './api';
+import { loadPref } from './config';
 
 type Player = {
   episode: EpisodeDetail | null;
@@ -29,6 +30,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const [rate, setRateState] = useState(1);
   const pendingSeek = useRef<number | null>(null);
   const lastSaved = useRef(0);
+
+  // Vitesse par défaut choisie dans le Profil.
+  useEffect(() => {
+    loadPref('rate')
+      .then((r) => {
+        const n = r ? Number(r) : NaN;
+        if (n >= 0.5 && n <= 2) setRateState(n);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     setAudioModeAsync({ playsInSilentMode: true, shouldPlayInBackground: true }).catch(() => {});

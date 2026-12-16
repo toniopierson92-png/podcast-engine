@@ -424,3 +424,14 @@ def test_playlists(episode):
     assert client.get(f"/v1/playlists/{pl['id']}", headers=h2).json()["episodes"] == []
     assert client.delete(f"/v1/playlists/{pl['id']}", headers=h2).status_code == 204
     assert client.get("/v1/playlists", headers=h2).json() == []
+
+
+def test_rename_and_delete_account(server):
+    client, _ = server
+    h, _ = _user(client)
+    assert client.patch("/v1/me", headers=h, json={"name": "  Tony P. "}).json()["name"] == "Tony P."
+    assert client.patch("/v1/me", headers=h, json={"name": "   "}).status_code == 422
+    client.post("/v1/playlists", headers=h, json={"name": "À garder"})
+    assert client.delete("/v1/me", headers=h).status_code == 204
+    # Le jeton ne marche plus.
+    assert client.get("/v1/me", headers=h).status_code == 401

@@ -1,7 +1,7 @@
 // Recherche : catégories, puis résultats ; si rien n'existe, on propose de générer le sujet.
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { FlatList, Image, Pressable, TextInput, View } from 'react-native';
+import { FlatList, Image, Pressable, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { EpisodeRow } from '@/components/EpisodeCard';
 import { Close, Search } from '@/components/icons';
@@ -30,6 +30,8 @@ export default function SearchScreen() {
   const [results, setResults] = useState<Card[] | null>(null);
   const [canGenerate, setCanGenerate] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { width: screenW } = useWindowDimensions();
+  const cardW = (screenW - 32 - 12) / 2;
 
   useEffect(() => {
     if (!q.trim() && !category) {
@@ -111,8 +113,10 @@ export default function SearchScreen() {
           ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
           renderItem={({ item }) => {
             const name = item.label ?? item.name ?? item.id;
-            // Taille et position du nom comme sur la maquette : il déborde volontairement en bas de la carte.
-            const size = Math.min(46, Math.floor(150 / (0.54 * name.length)));
+            // Nom abrégé, le plus gros possible dans la largeur de la carte, et coupé en bas : il déborde
+            // volontairement sous le bord, comme sur la maquette.
+            const big = item.short ?? name;
+            const size = Math.min(80, Math.floor((cardW - 14) / (0.6 * big.length)));
             const img = CATEGORY_IMAGES[item.id];
             const wide = item.id === 'finance';
             return (
@@ -156,11 +160,11 @@ export default function SearchScreen() {
                     position: 'absolute',
                     left: 10,
                     width: 4000,
-                    bottom: -Math.round(size * 0.2),
+                    bottom: -Math.round(size * 0.34),
                     lineHeight: size,
                     letterSpacing: -0.05 * size,
                   }}>
-                  {name}
+                  {big}
                 </Text>
               </Pressable>
             );

@@ -34,3 +34,12 @@ export async function clearConnection(): Promise<void> {
   await SecureStore.deleteItemAsync(URL_KEY);
   await SecureStore.deleteItemAsync(TOKEN_KEY);
 }
+
+// Préférences simples de l'appli (pas secrètes, mais rangées au même endroit pour rester sur le téléphone).
+export async function loadPref(key: string): Promise<string | null> {
+  return SecureStore.getItemAsync(`podfria.pref.${key}`);
+}
+
+export async function savePref(key: string, value: string): Promise<void> {
+  await SecureStore.setItemAsync(`podfria.pref.${key}`, value);
+}

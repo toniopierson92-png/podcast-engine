@@ -83,7 +83,7 @@ export type Format = {
   characters: Character[];
   voices: number;
 };
-export type Category = { id: string; label?: string; name?: string; episodes: number };
+export type Category = { id: string; label?: string; name?: string; short?: string; episodes: number };
 export type Source = { id: string; title: string; url: string };
 export type Playlist = {
   id: string;
