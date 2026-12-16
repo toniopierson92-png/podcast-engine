@@ -1,7 +1,7 @@
 // Recherche : catégories, puis résultats ; si rien n'existe, on propose de générer le sujet.
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { FlatList, Image, Pressable, TextInput, View, useWindowDimensions } from 'react-native';
+import { FlatList, Image, Pressable, TextInput, View } from 'react-native';
 
 import { EpisodeRow } from '@/components/EpisodeCard';
 import { Close, Search } from '@/components/icons';
@@ -21,6 +21,8 @@ const CATEGORY_IMAGES: Record<string, number> = {
   politique: require('../../../assets/categories/politique.png'),
 };
 
+const CATEGORY_FONT_SIZE = 58;
+
 export default function SearchScreen() {
   useScreenName('recherche');
   const { call } = useApi();
@@ -30,8 +32,6 @@ export default function SearchScreen() {
   const [results, setResults] = useState<Card[] | null>(null);
   const [canGenerate, setCanGenerate] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { width: screenW } = useWindowDimensions();
-  const cardW = (screenW - 32 - 12) / 2;
 
   useEffect(() => {
     if (!q.trim() && !category) {
@@ -103,7 +103,8 @@ export default function SearchScreen() {
 
       {browsing ? (
         <FlatList
-          data={categories}
+          // Nombre impair de catégories : une case vide garde la dernière carte à demi-largeur.
+          data={categories.length % 2 ? [...categories, { id: '__vide', episodes: 0 }] : categories}
           key="cats"
           numColumns={2}
           keyExtractor={(c) => c.id}
@@ -112,11 +113,12 @@ export default function SearchScreen() {
           columnWrapperStyle={{ gap: 12 }}
           ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
           renderItem={({ item }) => {
+            if (item.id === '__vide') return <View style={{ flex: 1 }} />;
             const name = item.label ?? item.name ?? item.id;
-            // Nom abrégé, le plus gros possible dans la largeur de la carte, et coupé en bas : il déborde
-            // volontairement sous le bord, comme sur la maquette.
+            // Nom abrégé, à la même grande taille sur toutes les cartes, coupé en bas (et à droite pour les
+            // noms longs) : il déborde volontairement de la carte, comme le mot-clé des pochettes.
             const big = item.short ?? name;
-            const size = Math.min(80, Math.floor((cardW - 14) / (0.6 * big.length)));
+            const size = CATEGORY_FONT_SIZE;
             const img = CATEGORY_IMAGES[item.id];
             const wide = item.id === 'finance';
             return (
