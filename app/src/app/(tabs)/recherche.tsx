@@ -1,7 +1,7 @@
 // Recherche : catégories, puis résultats ; si rien n'existe, on propose de générer le sujet.
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { FlatList, Pressable, TextInput, View } from 'react-native';
+import { FlatList, Image, Pressable, TextInput, View } from 'react-native';
 
 import { EpisodeRow } from '@/components/EpisodeCard';
 import { Close, Search } from '@/components/icons';
@@ -10,6 +10,16 @@ import { useApi, type Card } from '@/lib/api';
 import { useCatalog } from '@/lib/catalog';
 import { useScreenName } from '@/lib/feedback';
 import { C, F, categoryColor } from '@/lib/theme';
+
+// Illustrations des catégories, reprises de la maquette (les autres catégories n'en ont pas encore).
+const CATEGORY_IMAGES: Record<string, number> = {
+  histoire: require('../../../assets/categories/histoire.png'),
+  economie: require('../../../assets/categories/economie.png'),
+  finance: require('../../../assets/categories/finance.png'),
+  geopolitique: require('../../../assets/categories/geopolitique.png'),
+  philosophie: require('../../../assets/categories/philosophie.png'),
+  politique: require('../../../assets/categories/politique.png'),
+};
 
 export default function SearchScreen() {
   useScreenName('recherche');
@@ -101,7 +111,10 @@ export default function SearchScreen() {
           ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
           renderItem={({ item }) => {
             const name = item.label ?? item.name ?? item.id;
-            const size = Math.min(40, Math.floor(150 / (0.56 * name.length)));
+            // Taille et position du nom comme sur la maquette : il déborde volontairement en bas de la carte.
+            const size = Math.min(46, Math.floor(150 / (0.54 * name.length)));
+            const img = CATEGORY_IMAGES[item.id];
+            const wide = item.id === 'finance';
             return (
               <Pressable
                 onPress={() => setCategory(item.id)}
@@ -115,18 +128,38 @@ export default function SearchScreen() {
                   borderColor: '#222222',
                   backgroundColor: '#121212',
                   overflow: 'hidden',
-                  padding: 14,
                   opacity: pressed ? 0.8 : 1,
                 })}>
-                <Text size={12} color={C.muted}>
+                {img ? (
+                  <Image
+                    source={img}
+                    resizeMode="contain"
+                    accessibilityIgnoresInvertColors
+                    style={{
+                      position: 'absolute',
+                      right: wide ? 10 : 8,
+                      top: wide ? 34 : 8,
+                      width: wide ? '84%' : '62%',
+                      height: wide ? '46%' : '62%',
+                      opacity: 0.55,
+                    }}
+                  />
+                ) : null}
+                <Text size={12} weight="medium" color={C.muted} style={{ position: 'absolute', left: 14, top: 12 }}>
                   {item.episodes} épisode{item.episodes > 1 ? 's' : ''}
                 </Text>
                 <Text
                   weight="bold"
                   size={size}
                   color={categoryColor(item.id)}
-                  numberOfLines={1}
-                  style={{ position: 'absolute', left: 12, bottom: -size * 0.18, lineHeight: size * 1.1 }}>
+                  style={{
+                    position: 'absolute',
+                    left: 10,
+                    width: 4000,
+                    bottom: -Math.round(size * 0.2),
+                    lineHeight: size,
+                    letterSpacing: -0.05 * size,
+                  }}>
                   {name}
                 </Text>
               </Pressable>

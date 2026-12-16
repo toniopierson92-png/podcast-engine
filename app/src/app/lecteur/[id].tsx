@@ -5,6 +5,7 @@ import { Alert, Linking, Modal, Pressable, ScrollView, View } from 'react-native
 
 import { Cover, coverMeta } from '@/components/Cover';
 import { Back15, Bookmark, ChevronDown, Fwd15, Pause, Play } from '@/components/icons';
+import { PlaylistSheet } from '@/components/PlaylistSheet';
 import { Chip, ErrorLine, IconButton, Screen, Text } from '@/components/ui';
 import { useApi, useQuery, type EpisodeDetail, type Me, type Source } from '@/lib/api';
 import { useCatalog } from '@/lib/catalog';
@@ -43,6 +44,7 @@ export default function PlayerScreen() {
   const [transcript, setTranscript] = useState<Line[] | null>(null);
   const [sources, setSources] = useState<{ sources: Source[] } | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [playlistOpen, setPlaylistOpen] = useState(false);
   const [saved, setSaved] = useState<boolean | null>(null);
   const [isPublic, setPublic] = useState<boolean | null>(null);
 
@@ -260,6 +262,7 @@ export default function PlayerScreen() {
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
           <Chip label="Transcription" on={view === 'transcript'} onPress={showTranscript} />
           <Chip label={`Sources · ${sources?.sources.length ?? 0}`} onPress={() => setSourcesOpen(true)} />
+          <Chip label="+ Playlist" onPress={() => setPlaylistOpen(true)} />
           {mine ? <Chip label={isPublic ? 'Public' : 'Privé'} onPress={toggleVisibility} /> : <Chip label="Signaler" onPress={report} />}
         </View>
         {e?.verification && e.verification.complete === false ? (
@@ -271,6 +274,8 @@ export default function PlayerScreen() {
           Contenu généré par intelligence artificielle
         </Text>
       </ScrollView>
+
+      <PlaylistSheet episodeId={playlistOpen && e ? e.id : null} title={e?.title} onClose={() => setPlaylistOpen(false)} />
 
       <Modal visible={sourcesOpen} transparent animationType="slide" onRequestClose={() => setSourcesOpen(false)}>
         <View style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.6)' }}>

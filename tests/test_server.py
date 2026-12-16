@@ -402,3 +402,25 @@ def test_cover_keyword_fallback():
     assert cover_keyword("La chute de Constantinople") == "Constantinople"
     report = {"title": "Les volcans", "params": {"subject": "les volcans"}, "duration": {"actual_s": 60}}
     assert episode_from_report("ep_x", report, {})["keyword"] == "Volcans"
+
+
+@requires_ffmpeg
+def test_playlists(episode):
+    client, _, h, _, h2, _, eid = episode
+    pl = client.post("/v1/playlists", headers=h2, json={"name": "  Sciences du soir "}).json()
+    assert pl["name"] == "Sciences du soir" and pl["count"] == 0
+    assert client.put(f"/v1/playlists/{pl['id']}/episodes/{eid}", headers=h2).status_code == 204
+    assert client.put(f"/v1/playlists/{pl['id']}/episodes/{eid}", headers=h2).status_code == 204  # idempotent
+    mine = client.get(f"/v1/playlists?episode_id={eid}", headers=h2).json()
+    assert mine[0]["count"] == 1 and mine[0]["contains"] and mine[0]["keyword"]
+    detail = client.get(f"/v1/playlists/{pl['id']}", headers=h2).json()
+    assert _ids(detail["episodes"]) == [eid]
+    # Les playlists sont privées : un autre utilisateur ne les voit pas et ne peut pas les modifier.
+    assert client.get("/v1/playlists", headers=h).json() == []
+    assert client.get(f"/v1/playlists/{pl['id']}", headers=h).status_code == 404
+    assert client.put(f"/v1/playlists/{pl['id']}/episodes/{eid}", headers=h).status_code == 404
+    assert client.patch(f"/v1/playlists/{pl['id']}", headers=h2, json={"name": "Soirée"}).json()["name"] == "Soirée"
+    assert client.delete(f"/v1/playlists/{pl['id']}/episodes/{eid}", headers=h2).status_code == 204
+    assert client.get(f"/v1/playlists/{pl['id']}", headers=h2).json()["episodes"] == []
+    assert client.delete(f"/v1/playlists/{pl['id']}", headers=h2).status_code == 204
+    assert client.get("/v1/playlists", headers=h2).json() == []

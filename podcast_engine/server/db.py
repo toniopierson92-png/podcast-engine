@@ -85,6 +85,13 @@ CREATE TABLE IF NOT EXISTS feedback (
     user_id TEXT NOT NULL, screen TEXT NOT NULL, episode_id TEXT, position_s REAL,
     text TEXT NOT NULL, created_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS playlists (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, name TEXT NOT NULL, created_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS playlist_items (
+    playlist_id TEXT NOT NULL, episode_id TEXT NOT NULL, added_at REAL NOT NULL,
+    PRIMARY KEY (playlist_id, episode_id)
+);
 CREATE TABLE IF NOT EXISTS reports (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     episode_id TEXT NOT NULL, reporter_id TEXT NOT NULL, reason TEXT NOT NULL,
@@ -474,6 +481,63 @@ class Database:
                           (uid, eid, time.time()))
             else:
                 c.execute("DELETE FROM saves WHERE user_id=? AND episode_id=?", (uid, eid))
+
+    # --- Playlists (privées : chacun range ses épisodes) ---------------------------------
+
+    def playlists(self, uid: str, episode_id: str | None = None) -> list[dict]:
+        """Playlists de l'utilisateur, avec leur nombre d'épisodes, la catégorie et le mot-clé du dernier
+        ajout (pour la vignette) et, si episode_id est donné, si cet épisode y est déjà."""
+        return self._all(
+            "SELECT p.id, p.name, p.created_at, "
+            "(SELECT COUNT(*) FROM playlist_items i JOIN episodes e ON e.id=i.episode_id "
+            " WHERE i.playlist_id=p.id AND e.status!='removed') AS count, "
+            "(SELECT e.category FROM playlist_items i JOIN episodes e ON e.id=i.episode_id "
+            " WHERE i.playlist_id=p.id AND e.status!='removed' ORDER BY i.added_at DESC LIMIT 1) AS category, "
+            "(SELECT e.keyword FROM playlist_items i JOIN episodes e ON e.id=i.episode_id "
+            " WHERE i.playlist_id=p.id AND e.status!='removed' ORDER BY i.added_at DESC LIMIT 1) AS keyword, "
+            "EXISTS(SELECT 1 FROM playlist_items i WHERE i.playlist_id=p.id AND i.episode_id=?) AS contains "
+            "FROM playlists p WHERE p.user_id=? ORDER BY p.created_at DESC",
+            [episode_id or "", uid])
+
+    def get_playlist(self, pid: str, uid: str) -> dict | None:
+        return self._one("SELECT * FROM playlists WHERE id=? AND user_id=?", (pid, uid))
+
+    def create_playlist(self, uid: str, name: str) -> dict:
+        pid = "pl_" + secrets.token_hex(8)
+        with self.tx() as c:
+            c.execute("INSERT INTO playlists (id, user_id, name, created_at) VALUES (?,?,?,?)",
+                      (pid, uid, name, time.time()))
+        return self.get_playlist(pid, uid)
+
+    def rename_playlist(self, pid: str, uid: str, name: str) -> bool:
+        with self.tx() as c:
+            return c.execute("UPDATE playlists SET name=? WHERE id=? AND user_id=?", (name, pid, uid)).rowcount > 0
+
+    def delete_playlist(self, pid: str, uid: str) -> bool:
+        with self.tx() as c:
+            if c.execute("DELETE FROM playlists WHERE id=? AND user_id=?", (pid, uid)).rowcount == 0:
+                return False
+            c.execute("DELETE FROM playlist_items WHERE playlist_id=?", (pid,))
+            return True
+
+    def playlist_add(self, pid: str, eid: str, on: bool) -> None:
+        with self.tx() as c:
+            if on:
+                c.execute("INSERT OR IGNORE INTO playlist_items (playlist_id, episode_id, added_at) VALUES (?,?,?)",
+                          (pid, eid, time.time()))
+            else:
+                c.execute("DELETE FROM playlist_items WHERE playlist_id=? AND episode_id=?", (pid, eid))
+
+    def playlist_episodes(self, pid: str, uid: str, limit: int, offset: int) -> list[dict]:
+        """Épisodes d'une playlist, du plus récemment ajouté au plus ancien, s'ils sont encore visibles."""
+        where, args = self._visible_clause(uid)
+        where = (f"e.id IN (SELECT episode_id FROM playlist_items WHERE playlist_id=?) "
+                 f"AND e.status!='removed' AND (({where}) OR e.user_id=?)")
+        rows = self._episode_rows(where, [pid, *args, uid], "e.created_at DESC", 500, 0, uid)
+        added = {r["episode_id"]: r["added_at"] for r in
+                 self._all("SELECT episode_id, added_at FROM playlist_items WHERE playlist_id=?", (pid,))}
+        rows.sort(key=lambda r: added.get(r["id"], 0), reverse=True)
+        return rows[offset:offset + limit]
 
     def record_progress(self, uid: str, eid: str, position_s: float, completed: bool) -> None:
         """Mémorise la position d'écoute ; la première écoute d'un autre utilisateur compte une écoute."""

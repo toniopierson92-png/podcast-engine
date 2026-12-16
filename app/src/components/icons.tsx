@@ -15,6 +15,9 @@ export const Search = ({ size = 22, color = C.text }: P) => (
 export const Plus = ({ size = 20, color = C.bg }: P) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={2} strokeLinecap="round"><Path d="M12 5v14M5 12h14" /></Svg>
 );
+export const ListAdd = ({ size = 20, color = C.text }: P) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" {...stroke(color)}><Path d="M4 6h11M4 11h11M4 16h7M18 13v7M14.5 16.5h7" /></Svg>
+);
 export const Library = ({ size = 22, color = C.text }: P) => (
   <Svg width={size} height={size} viewBox="0 0 24 24" {...stroke(color)}><Path d="M5 4v16M10 4v16M15 5l4 15" /></Svg>
 );

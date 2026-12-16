@@ -85,6 +85,15 @@ export type Format = {
 };
 export type Category = { id: string; label?: string; name?: string; episodes: number };
 export type Source = { id: string; title: string; url: string };
+export type Playlist = {
+  id: string;
+  name: string;
+  count: number;
+  category: string | null;
+  keyword: string | null;
+  contains: boolean;
+  created_at: number;
+};
 
 export class ApiError extends Error {
   status: number;

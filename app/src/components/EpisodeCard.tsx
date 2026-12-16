@@ -40,12 +40,13 @@ export function EpisodeCard({ e, onToggleSave }: { e: Card; onToggleSave?: (e: C
   );
 }
 
-export function EpisodeRow({ e, right }: { e: Card; right?: React.ReactNode }) {
+export function EpisodeRow({ e, right, onLongPress }: { e: Card; right?: React.ReactNode; onLongPress?: () => void }) {
   const { categoryLabel } = useCatalog();
   const progress = e.position_s && e.duration_s ? Math.min(1, e.position_s / e.duration_s) : 0;
   return (
     <Pressable
       onPress={() => router.push(`/lecteur/${e.id}`)}
+      onLongPress={onLongPress}
       accessibilityRole="button"
       style={({ pressed }) => ({ flexDirection: 'row', gap: 14, alignItems: 'center', opacity: pressed ? 0.75 : 1 })}>
       <Cover keyword={e.keyword} category={e.category} height={72} big={40} style={{ width: 72, borderRadius: 18 }} />

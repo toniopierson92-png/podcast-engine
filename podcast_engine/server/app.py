@@ -87,6 +87,10 @@ class Progress(BaseModel):
     completed: bool = False
 
 
+class PlaylistIn(BaseModel):
+    name: str = Field(..., min_length=1, max_length=60)
+
+
 class ReportIn(BaseModel):
     reason: str = Field(..., min_length=2, max_length=300)
 
@@ -440,6 +444,60 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
         pending = [_job_view(db, j) for j in db.list_jobs(user["id"], 20)
                    if j["status"] in ("queued", "running")] if tab == "creations" and offset == 0 else []
         return {"pending": pending, "episodes": [_card(r) for r in rows]}
+
+    # --- Playlists ----------------------------------------------------------------------
+
+    def own_playlist(pid: str, user: dict) -> dict:
+        pl = db.get_playlist(pid, user["id"])
+        if not pl:
+            raise HTTPException(404, "Playlist introuvable.")
+        return pl
+
+    def _playlist_view(row: dict) -> dict:
+        return {"id": row["id"], "name": row["name"], "count": row.get("count", 0),
+                "category": row.get("category"), "keyword": row.get("keyword"),
+                "contains": bool(row.get("contains")), "created_at": row["created_at"]}
+
+    @app.get("/v1/playlists")
+    def list_playlists(episode_id: str | None = None, user: dict = Depends(current_user)):
+        """Mes playlists ; avec episode_id, chacune dit si l'épisode y est déjà (feuille « Ajouter à »)."""
+        return [_playlist_view(r) for r in db.playlists(user["id"], episode_id)]
+
+    @app.post("/v1/playlists", status_code=status.HTTP_201_CREATED)
+    def create_playlist(body: PlaylistIn, user: dict = Depends(current_user)):
+        name = body.name.strip()
+        if not name:
+            raise HTTPException(422, "Donne un nom à la playlist.")
+        return _playlist_view(db.create_playlist(user["id"], name))
+
+    @app.get("/v1/playlists/{pid}")
+    def get_playlist(pid: str, limit: int = Query(50, ge=1, le=100), offset: int = Query(0, ge=0),
+                     user: dict = Depends(current_user)):
+        pl = own_playlist(pid, user)
+        rows = db.playlist_episodes(pid, user["id"], limit, offset)
+        return {**_playlist_view({**pl, "count": len(rows)}), "episodes": [_card(r) for r in rows]}
+
+    @app.patch("/v1/playlists/{pid}")
+    def rename_playlist(pid: str, body: PlaylistIn, user: dict = Depends(current_user)):
+        own_playlist(pid, user)
+        db.rename_playlist(pid, user["id"], body.name.strip())
+        return _playlist_view(db.get_playlist(pid, user["id"]))
+
+    @app.delete("/v1/playlists/{pid}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_playlist(pid: str, user: dict = Depends(current_user)):
+        own_playlist(pid, user)
+        db.delete_playlist(pid, user["id"])
+
+    @app.put("/v1/playlists/{pid}/episodes/{eid}", status_code=status.HTTP_204_NO_CONTENT)
+    def playlist_add(pid: str, eid: str, user: dict = Depends(current_user)):
+        own_playlist(pid, user)
+        visible_episode(eid, user)
+        db.playlist_add(pid, eid, True)
+
+    @app.delete("/v1/playlists/{pid}/episodes/{eid}", status_code=status.HTTP_204_NO_CONTENT)
+    def playlist_remove(pid: str, eid: str, user: dict = Depends(current_user)):
+        own_playlist(pid, user)
+        db.playlist_add(pid, eid, False)
 
     # --- Épisode ------------------------------------------------------------------------
 
