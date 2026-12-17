@@ -29,7 +29,7 @@ const CATEGORY_IMAGES: Record<string, number> = {
 };
 
 const CATEGORY_FONT_SIZE = 58;
-const ART_TOP = 30;
+const ART_INSET = 10;
 
 export default function SearchScreen() {
   useScreenName('recherche');
@@ -43,9 +43,8 @@ export default function SearchScreen() {
   const { width: screenW } = useWindowDimensions();
   const cardW = (screenW - 32 - 12) / 2;
   const longest = Math.max(1, ...categories.map((c) => (c.short ?? c.label ?? c.name ?? c.id).length));
-  const nameSize = Math.min(CATEGORY_FONT_SIZE, Math.floor((cardW - 24) / (0.55 * longest)));
-  const artSize = Math.round(cardW * 0.56);
-  const artLeft = Math.round((cardW - artSize) / 2);
+  const nameSize = Math.min(CATEGORY_FONT_SIZE, Math.floor((cardW - 24) / (0.52 * longest)));
+  const artSize = Math.round(cardW * 0.5);
 
   useEffect(() => {
     if (!q.trim() && !category) {
@@ -129,8 +128,8 @@ export default function SearchScreen() {
           renderItem={({ item }) => {
             if (item.id === '__vide') return <View style={{ flex: 1 }} />;
             const name = item.label ?? item.name ?? item.id;
-            // Même disposition pour toutes les cartes : illustration dans un même cadre carré centré en haut,
-            // nom écrit en entier en bas à gauche, à une taille unique calculée pour que le plus long tienne.
+            // Même disposition pour toutes les cartes : illustration dans un même cadre carré en haut à droite,
+            // nom (abrégé) en grand en bas à gauche, à une taille unique calculée pour que le plus long tienne.
             const big = item.short ?? name;
             const size = nameSize;
             const img = CATEGORY_IMAGES[item.id];
@@ -154,10 +153,10 @@ export default function SearchScreen() {
                     source={img}
                     resizeMode="contain"
                     accessibilityIgnoresInvertColors
-                    style={{ position: 'absolute', left: artLeft, top: ART_TOP, width: artSize, height: artSize, opacity: 0.55 }}
+                    style={{ position: 'absolute', right: ART_INSET, top: ART_INSET, width: artSize, height: artSize, opacity: 0.55 }}
                   />
                 ) : (
-                  <View style={{ position: 'absolute', left: artLeft, top: ART_TOP, width: artSize, height: artSize, opacity: 0.55 }}>
+                  <View style={{ position: 'absolute', right: ART_INSET, top: ART_INSET, width: artSize, height: artSize, opacity: 0.55 }}>
                     <CategoryArt id={item.id} color={categoryColor(item.id)} />
                   </View>
                 )}
