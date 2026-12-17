@@ -42,8 +42,8 @@ export default function SearchScreen() {
   const [error, setError] = useState<string | null>(null);
   const { width: screenW } = useWindowDimensions();
   const cardW = (screenW - 32 - 12) / 2;
-  const longest = Math.max(1, ...categories.map((c) => (c.short ?? c.label ?? c.name ?? c.id).length));
-  const nameSize = Math.min(CATEGORY_FONT_SIZE, Math.floor((cardW - 24) / (0.52 * longest)));
+  // Taille unique et grande : un nom de 7 lettres tient en entier ; les plus longs sont coupés au bord droit.
+  const nameSize = Math.min(CATEGORY_FONT_SIZE, Math.floor((cardW - 24) / (0.52 * 7)));
   const artSize = Math.round(cardW * 0.5);
 
   useEffect(() => {
@@ -129,7 +129,7 @@ export default function SearchScreen() {
             if (item.id === '__vide') return <View style={{ flex: 1 }} />;
             const name = item.label ?? item.name ?? item.id;
             // Même disposition pour toutes les cartes : illustration dans un même cadre carré en haut à droite,
-            // nom (abrégé) en grand en bas à gauche, à une taille unique calculée pour que le plus long tienne.
+            // nom en entier et en grand en bas à gauche, la fin des noms longs coupée au bord droit.
             const big = item.short ?? name;
             const size = nameSize;
             const img = CATEGORY_IMAGES[item.id];
