@@ -7,6 +7,7 @@ import { View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { FeedbackButton } from '@/components/FeedbackButton';
+import { Intro } from '@/components/Intro';
 import { ApiProvider, useApi } from '@/lib/api';
 import { CatalogProvider } from '@/lib/catalog';
 import { FeedbackProvider } from '@/lib/feedback';
@@ -57,6 +58,7 @@ export default function RootLayout() {
                   </Stack>
                   <Gate />
                   <FeedbackButton />
+                  <Intro />
                 </View>
               </FeedbackProvider>
               </ToastProvider>
