@@ -1,7 +1,7 @@
 // Recherche : catégories, puis résultats ; si rien n'existe, on propose de générer le sujet.
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { FlatList, Image, Pressable, TextInput, View } from 'react-native';
+import { FlatList, Image, Pressable, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { CategoryArt } from '@/components/CategoryArt';
 import { EpisodeRow } from '@/components/EpisodeCard';
@@ -12,7 +12,7 @@ import { useCatalog } from '@/lib/catalog';
 import { useScreenName } from '@/lib/feedback';
 import { C, F, categoryColor } from '@/lib/theme';
 
-// Illustrations des catégories, reprises de la maquette (les autres catégories n'en ont pas encore).
+// Illustrations des catégories (maquette et images choisies par Tony) ; « Autres » garde un dessin.
 const CATEGORY_IMAGES: Record<string, number> = {
   histoire: require('../../../assets/categories/histoire.png'),
   economie: require('../../../assets/categories/economie.png'),
@@ -20,6 +20,12 @@ const CATEGORY_IMAGES: Record<string, number> = {
   geopolitique: require('../../../assets/categories/geopolitique.png'),
   philosophie: require('../../../assets/categories/philosophie.png'),
   politique: require('../../../assets/categories/politique.png'),
+  sciences: require('../../../assets/categories/sciences.png'),
+  sante: require('../../../assets/categories/sante.png'),
+  technologie: require('../../../assets/categories/technologie.png'),
+  culture: require('../../../assets/categories/culture.png'),
+  societe: require('../../../assets/categories/societe.png'),
+  sport: require('../../../assets/categories/sport.png'),
 };
 
 const CATEGORY_FONT_SIZE = 58;
@@ -33,6 +39,8 @@ export default function SearchScreen() {
   const [results, setResults] = useState<Card[] | null>(null);
   const [canGenerate, setCanGenerate] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { width: screenW } = useWindowDimensions();
+  const cardW = (screenW - 32 - 12) / 2;
 
   useEffect(() => {
     if (!q.trim() && !category) {
@@ -116,10 +124,10 @@ export default function SearchScreen() {
           renderItem={({ item }) => {
             if (item.id === '__vide') return <View style={{ flex: 1 }} />;
             const name = item.label ?? item.name ?? item.id;
-            // Nom abrégé, à la même grande taille sur toutes les cartes, posé entier en bas de la carte ; les
-            // noms longs dépassent à droite, coupés comme le mot-clé des pochettes.
+            // Nom écrit en entier en bas de la carte, à la même grande taille partout ; seuls les noms trop
+            // longs pour la carte (Géopolitique…) sont réduits juste assez pour tenir.
             const big = item.short ?? name;
-            const size = CATEGORY_FONT_SIZE;
+            const size = Math.min(CATEGORY_FONT_SIZE, Math.floor((cardW - 22) / (0.52 * big.length)));
             const img = CATEGORY_IMAGES[item.id];
             const wide = item.id === 'finance';
             return (
