@@ -5,15 +5,15 @@
 # Les couleurs de l'appli sont gérées côté appli (voir le canvas de design).
 
 categories = [
-  { id = "histoire", label = "Histoire", short = "Histo" },
-  { id = "economie", label = "Économie", short = "Éco" },
+  { id = "histoire", label = "Histoire", short = "Histoire" },
+  { id = "economie", label = "Économie", short = "Économie" },
   { id = "finance", label = "Finance", short = "Finance" },
-  { id = "geopolitique", label = "Géopolitique", short = "Géopo" },
-  { id = "philosophie", label = "Philosophie", short = "Philo" },
-  { id = "politique", label = "Politique", short = "Polit" },
-  { id = "sciences", label = "Sciences", short = "Science" },
+  { id = "geopolitique", label = "Géopolitique", short = "Géopolitique" },
+  { id = "philosophie", label = "Philosophie", short = "Philosophie" },
+  { id = "politique", label = "Politique", short = "Politique" },
+  { id = "sciences", label = "Sciences", short = "Sciences" },
   { id = "sante", label = "Santé", short = "Santé" },
-  { id = "technologie", label = "Technologie", short = "Tech" },
+  { id = "technologie", label = "Technologie", short = "Technologie" },
   { id = "culture", label = "Culture et arts", short = "Culture" },
   { id = "societe", label = "Société", short = "Société" },
   { id = "sport", label = "Sport", short = "Sport" },
