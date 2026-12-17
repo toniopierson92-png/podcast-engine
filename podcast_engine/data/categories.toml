@@ -1,18 +1,18 @@
 # Catégories des épisodes. Le moteur classe chaque épisode dans l'une d'elles.
 # Liste de départ, à remplacer par la liste définitive : seul ce fichier change.
-# « short » : nom abrégé affiché en très grand sur les cartes de la Recherche (6 lettres au plus, idéalement).
+# « short » : nom affiché sur les cartes de la Recherche (même taille pour toutes : le plus long fixe la taille).
 # Les couleurs de l'appli sont gérées côté appli (voir le canvas de design).
 
 categories = [
-  { id = "histoire", label = "Histoire", short = "Histo" },
-  { id = "economie", label = "Économie", short = "Éco" },
+  { id = "histoire", label = "Histoire", short = "Histoire" },
+  { id = "economie", label = "Économie", short = "Économie" },
   { id = "finance", label = "Finance", short = "Finance" },
   { id = "geopolitique", label = "Géopolitique", short = "Géopolitique" },
-  { id = "philosophie", label = "Philosophie", short = "Philo" },
+  { id = "philosophie", label = "Philosophie", short = "Philosophie" },
   { id = "politique", label = "Politique", short = "Politique" },
   { id = "sciences", label = "Sciences", short = "Sciences" },
   { id = "sante", label = "Santé", short = "Santé" },
-  { id = "technologie", label = "Technologie", short = "Tech" },
+  { id = "technologie", label = "Technologie", short = "Technologie" },
   { id = "culture", label = "Culture et arts", short = "Culture" },
   { id = "societe", label = "Société", short = "Société" },
   { id = "sport", label = "Sport", short = "Sport" },
