@@ -54,7 +54,7 @@ def mock_lines_for_scene(scene: Scene, title: str, offset: int = 0) -> list[dict
         text = FILLER[i % len(FILLER)]
         if i % 7 == 3:
             text = "[rire] " + text
-        lines.append({"speaker": speaker, "text": text})
+        lines.append({"speaker": speaker, "text": text, "jeu": "naturel, posé"})
         words += count_words(text)
         i += 1
         turn += 1

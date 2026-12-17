@@ -55,9 +55,23 @@ def find_jingle(assets_dir: Path, name: str) -> Path | None:
     return None
 
 
+# Traitement de la voix avant normalisation, pensé pour gommer l'effet « voix de synthèse » :
+# coupe des graves parasites, un peu de chaleur (bas-médiums), moins de dureté (aigus et sifflantes),
+# compression douce pour un niveau régulier, comme une voix enregistrée en studio.
+VOICE_FX = ",".join([
+    "highpass=f=70",
+    "equalizer=f=180:t=q:w=1:g=2",
+    "equalizer=f=3200:t=q:w=1.4:g=-1.5",
+    "equalizer=f=7000:t=q:w=2:g=-2",
+    "deesser=i=0.4",
+    "acompressor=threshold=-21dB:ratio=2.5:attack=15:release=220:makeup=2",
+])
+
+
 def master_mp3(*, voice_wav: Path, out_mp3: Path, title: str, intro: Path | None,
                outro: Path | None, sample_rate: int, bitrate: str = "128k",
-               target_lufs: float = -16.0, extra_tags: dict[str, str] | None = None) -> dict:
+               target_lufs: float = -16.0, extra_tags: dict[str, str] | None = None,
+               voice_fx: str | None = VOICE_FX) -> dict:
     """Assemble jingles + voix, normalise à -16 LUFS (2 passes) et encode en MP3 avec ID3."""
     ffmpeg = require_ffmpeg()
     inputs: list[str] = []
@@ -65,8 +79,11 @@ def master_mp3(*, voice_wav: Path, out_mp3: Path, title: str, intro: Path | None
         if p:
             inputs += ["-i", str(p)]
     n = len(inputs) // 2
-    chains = "".join(f"[{i}:a]aformat=sample_rates={sample_rate}:channel_layouts=mono[a{i}];"
-                     for i in range(n))
+    voice_idx = 1 if intro else 0
+    chains = "".join(
+        f"[{i}:a]aformat=sample_rates={sample_rate}:channel_layouts=mono"
+        + (f",{voice_fx}" if voice_fx and i == voice_idx else "") + f"[a{i}];"
+        for i in range(n))
     concat = "".join(f"[a{i}]" for i in range(n)) + f"concat=n={n}:v=0:a=1[cat]"
     loud = f"loudnorm=I={target_lufs}:TP=-1.5:LRA=11"
 

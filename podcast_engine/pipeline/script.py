@@ -80,7 +80,8 @@ def script_schema(names: list[str]) -> dict:
                 "focus": {"type": "string"},
                 "lines": {"type": "array", "items": {"type": "object", "properties": {
                     "speaker": {"type": "string", "enum": names},
-                    "text": {"type": "string"}}, "required": ["speaker", "text"]}},
+                    "text": {"type": "string"},
+                    "jeu": {"type": "string"}}, "required": ["speaker", "text", "jeu"]}},
             }, "required": ["id", "lines"]}},
         },
         "required": ["title", "scenes"],
@@ -103,9 +104,10 @@ def _skeleton_text(scenes: list[Scene]) -> str:
 
 
 SYSTEM = (
-    "Tu es scénariste de podcasts francophones. Tu écris pour l'oreille : phrases courtes, "
-    "langage parlé naturel, relances (« Attends… », « Ah oui ! », « Concrètement ? »), "
-    "questions que l'auditeur se pose, exemples concrets. Tu n'utilises QUE les informations du "
+"Tu es scénariste de podcasts francophones. Tu écris pour l'oreille, comme une vraie "
+    "conversation enregistrée : phrases courtes (moins de 20 mots), langage parlé naturel, "
+    "relances (« Attends… », « Ah oui ! », « Concrètement ? »), questions que l'auditeur se pose, "
+    "exemples concrets. Tu n'utilises QUE les informations du "
     "dossier fourni : aucun fait, chiffre ou citation qui n'y figure pas. Tu ne cites pas d'URL. "
     "Les chiffres sont écrits comme ils se prononcent quand c'est plus clair."
 )
@@ -126,6 +128,14 @@ def _common_rules(params_level: str, writing: str, sensitive: bool) -> str:
         f"Indications de jeu autorisées, avec parcimonie (au plus une toutes les 4 répliques) : {tags}. "
         "Aucune autre indication entre crochets.",
         "Respecte la longueur visée de chaque scène (environ 150 mots par minute).",
+        "Écriture orale : alterne répliques longues et très courtes ; l'interlocuteur réagit "
+        "souvent en quelques mots (« Exactement. », « Ah, je ne savais pas. », « Mmh, et alors ? ») ; "
+        "pas d'énumérations, de parenthèses ni de sigles non développés ; une seule idée par phrase ; "
+        "dates et nombres écrits en toutes lettres quand la lecture pourrait hésiter.",
+        "Pour chaque réplique, « jeu » donne en 2 à 5 mots, en français, l'intention de la voix : "
+        "émotion, rythme ou insistance (« amusé », « étonné, plus lent », « en insistant sur la date », "
+        "« sur le ton de la confidence »). Varie les indications d'une réplique à l'autre, reste "
+        "crédible et sobre, jamais théâtral.",
         "Si le dossier signale une idée reçue, ne la présente jamais comme vraie : corrige-la "
         "explicitement, c'est souvent le moment le plus intéressant pour l'auditeur.",
         "On vouvoie l'auditeur du début à la fin. Style naturel et sobre : évite l'emphase et ne "
@@ -217,7 +227,7 @@ def merge_with_skeleton(data: dict, skeleton: list[Scene], names: list[str]) -> 
     scenes: list[Scene] = []
     for i, sk in enumerate(skeleton):
         raw = by_id.get(sk.id) or (generated[i] if i < len(generated) else {"lines": []})
-        lines = [Line(speaker=l["speaker"], text=l["text"].strip())
+        lines = [Line(speaker=l["speaker"], text=l["text"].strip(), direction=str(l.get("jeu") or "").strip()[:60])
                  for l in raw.get("lines", []) if l.get("text", "").strip()]
         scenes.append(Scene(id=sk.id, kind=sk.kind, speakers=list(sk.speakers),
                             target_words=sk.target_words, lines=lines, tts_mode=sk.tts_mode,

@@ -41,6 +41,8 @@ ROLE_STYLE = {
 }
 SCENE_GAP_S = 0.8
 CHUNK_GAP_S = 0.25
+# Petites variations des silences entre deux morceaux : un écart toujours identique sonne mécanique.
+CHUNK_GAPS_S = (0.22, 0.34, 0.27, 0.4, 0.3)
 
 
 def style_for(character: Character) -> str:
@@ -49,6 +51,12 @@ def style_for(character: Character) -> str:
     tone = TONE_STYLE.get(character.tone, character.tone)
     pace = PACE_STYLE.get(character.pace, character.pace)
     return f"{role} francophone, accent français naturel, {tone}, {pace}"
+
+
+def line_style(base: str, direction: str) -> str:
+    """Consigne d'une réplique : le style du personnage, précisé par l'indication de jeu du script."""
+    direction = direction.strip().rstrip(".")
+    return f"{base} ; ici : {direction}" if direction and base else (direction or base)
 
 
 def director_notes(characters: list[Character]) -> dict[str, str]:
@@ -68,7 +76,7 @@ def plan_tts_calls(scene: Scene, styles: dict[str, str], max_words: int) -> list
     faisant intervenir que 2 voix : bien moins d'appels qu'une réplique par appel, ce qui
     compte avec la limite de requêtes par minute.
     """
-    turns = [TTSTurn(speaker=l.speaker, text=tags_to_tts(l.text), style=styles.get(l.speaker, ""))
+    turns = [TTSTurn(speaker=l.speaker, text=tags_to_tts(l.text), style=line_style(styles.get(l.speaker, ""), l.direction))
              for l in scene.lines if strip_tags(l.text)]
     calls: list[TTSCall] = []
     current: list[TTSTurn] = []
@@ -146,7 +154,7 @@ def synthesize_script(tts: TTSProvider, script: Script, characters: list[Charact
             if rate != sample_rate:
                 raise RuntimeError(f"fréquence inattendue ({rate} Hz)")
             if i:
-                pcm += silence(CHUNK_GAP_S, sample_rate)
+                pcm += silence(CHUNK_GAPS_S[(i + len(scene.id)) % len(CHUNK_GAPS_S)], sample_rate)
             pcm += chunk
         out = scenes_dir / f"{scene.id}.wav"
         write_wav(out, pcm, sample_rate)

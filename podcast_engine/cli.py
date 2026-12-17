@@ -89,6 +89,11 @@ def _parser() -> argparse.ArgumentParser:
     vs.add_argument("--data-dir", type=Path, default=Path("server_data"))
     vs.add_argument("--all", action="store_true", help="regénérer aussi les extraits existants")
     vs.add_argument("--mock", action="store_true", help="faux audio, sans appel API")
+
+    vt = sub.add_parser("voice-test", help="extraits d'1 min à comparer à l'aveugle (plusieurs réglages de voix)")
+    vt.add_argument("--out", type=Path, default=Path("test_voix"), help="dossier des extraits")
+    vt.add_argument("--only", type=int, nargs="+", help="seulement ces réglages (1 à 4)")
+    vt.add_argument("--mock", action="store_true", help="faux audio, sans appel API")
     return p
 
 
@@ -188,6 +193,16 @@ def cmd_voice_samples(args, settings: Settings) -> int:
     return 0
 
 
+def cmd_voice_test(args, settings: Settings) -> int:
+    from podcast_engine.providers.factory import build_providers
+    from podcast_engine.voice_test import run_voice_test
+
+    if not args.mock and settings.backend != "vertex" and not settings.api_key:
+        raise RuntimeError("GEMINI_API_KEY est absente (ou utilisez --mock).")
+    run_voice_test(build_providers(settings, mock=args.mock).tts, settings, args.out, only=args.only)
+    return 0
+
+
 def _add_voice_options(p: argparse.ArgumentParser) -> None:
     p.add_argument("--pace", choices=PACES,
                    help="rythme de parole de tous les personnages (la longueur du script s'adapte)")
@@ -281,6 +296,8 @@ def main(argv: list[str] | None = None) -> int:
             return cmd_feedback(args)
         if args.command == "voice-samples":
             return cmd_voice_samples(args, settings)
+        if args.command == "voice-test":
+            return cmd_voice_test(args, settings)
         if args.command == "generate":
             return cmd_generate(args, settings)
         if args.command == "revoice":

@@ -50,5 +50,9 @@ periods = [
 [models."gemini-3.1-flash-tts-preview"]
 periods = [{ input = 1.00, output = 20.00 }]
 
+# Modèle de génération précédente, utilisé seulement pour le test d'écoute (voice-test).
+[models."gemini-2.5-flash-preview-tts"]
+periods = [{ input = 0.50, output = 10.00 }]
+
 [models."mock"]
 periods = [{ input = 0.0, output = 0.0 }]

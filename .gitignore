@@ -18,3 +18,4 @@ server_data/
 assets/*.mp3
 assets/*.wav
 !assets/README.md
+test_voix/

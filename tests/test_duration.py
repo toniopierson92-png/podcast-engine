@@ -62,7 +62,7 @@ def test_adjust_length_skipped_when_within_tolerance():
     chars = resolve_characters("duo_complice")
     skeleton = plan_scenes(chars, 5, 150, False)
     ok = Script("t", [Scene(s.id, s.kind, s.speakers, s.target_words,
-                            [Line(**l) for l in mock_lines_for_scene(s, "t")]) for s in skeleton])
+                            [Line(l["speaker"], l["text"], l.get("jeu", "")) for l in mock_lines_for_scene(s, "t")]) for s in skeleton])
     llm = ShortThenRightLLM()
     adjust_length(llm, ok, target_words=750, dossier={}, characters=chars, model="mock",
                   thinking=None, tracker=CostTracker(), progress=Quiet())

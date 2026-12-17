@@ -79,6 +79,8 @@ class ResearchNote:
 class Line:
     speaker: str
     text: str
+    # Indication de jeu pour la voix (« étonné », « en insistant »…), jamais lue à voix haute.
+    direction: str = ""
 
 
 @dataclass
@@ -126,7 +128,7 @@ class Script:
                     kind=s.get("kind", "dialogue"),
                     speakers=list(s.get("speakers", [])),
                     target_words=int(s.get("target_words", 0)),
-                    lines=[Line(speaker=l["speaker"], text=l["text"]) for l in s.get("lines", [])],
+                    lines=[Line(speaker=l["speaker"], text=l["text"], direction=l.get("direction", "")) for l in s.get("lines", [])],
                     tts_mode=s.get("tts_mode", "dialogue"),
                     focus=s.get("focus", ""),
                 )
