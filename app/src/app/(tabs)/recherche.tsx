@@ -42,8 +42,8 @@ export default function SearchScreen() {
   const [error, setError] = useState<string | null>(null);
   const { width: screenW } = useWindowDimensions();
   const cardW = (screenW - 32 - 12) / 2;
-  // Taille unique et grande : un nom de 7 lettres tient en entier ; les plus longs sont coupés au bord droit.
-  const nameSize = Math.min(CATEGORY_FONT_SIZE, Math.floor((cardW - 24) / (0.52 * 7)));
+  // Taille unique et grande : un nom de 9 lettres (Politique) tient en entier ; les plus longs sont coupés au bord droit.
+  const nameSize = Math.min(CATEGORY_FONT_SIZE, Math.floor((cardW - 24) / (0.52 * 9)));
   const artSize = Math.round(cardW * 0.5);
 
   useEffect(() => {
