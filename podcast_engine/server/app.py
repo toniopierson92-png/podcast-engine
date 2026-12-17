@@ -184,7 +184,7 @@ def create_app(settings: Settings, *, data_dir: Path, mock: bool = False, admin_
         if start_worker:
             worker.stop()
 
-    app = FastAPI(title="Podfria API", version="0.3.0", lifespan=lifespan)
+    app = FastAPI(title="Ombrevoix API", version="0.3.0", lifespan=lifespan)
     app.state.db, app.state.storage, app.state.worker = db, storage, worker
     # Aperçu de l'appli dans un navigateur (bêta) : origines autorisées, séparées par des virgules.
     origins = [o.strip() for o in os.environ.get("PODCAST_CORS_ORIGINS", "").split(",") if o.strip()]

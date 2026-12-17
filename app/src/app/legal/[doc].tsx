@@ -21,7 +21,7 @@ const DOCS: Record<string, { title: string; sections: [string, string][] }> = {
   cgu: {
     title: 'Conditions d’utilisation',
     sections: [
-      ['Objet', 'Podfria permet de créer et d’écouter des podcasts générés par intelligence artificielle. [à compléter]'],
+      ['Objet', 'Ombrevoix permet de créer et d’écouter des podcasts générés par intelligence artificielle. [à compléter]'],
       ['Compte', 'Tu es responsable de ton compte et de ce que tu publies. [à compléter]'],
       ['Jetons et formules', '1 jeton = 5 minutes de podcast. Les jetons mensuels ne se reportent pas d’un mois sur l’autre. [conditions de paiement, résiliation et remboursement à compléter]'],
       ['Contenus interdits', 'Sujets haineux, dangereux ou visant à nuire à une personne : ils sont refusés à la création et peuvent être signalés. Aucune imitation de la voix d’une personne réelle.'],

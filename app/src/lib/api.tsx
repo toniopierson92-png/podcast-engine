@@ -1,4 +1,4 @@
-// Client du serveur Podfria : connexion (adresse + jeton), appels et types.
+// Client du serveur Ombrevoix : connexion (adresse + jeton), appels et types.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { clearConnection, loadConnection, saveConnection, type Connection } from './config';

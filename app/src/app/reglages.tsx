@@ -56,7 +56,7 @@ export default function SettingsScreen() {
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ padding: 20, gap: 18 }} keyboardShouldPersistTaps="handled">
           <Text weight="bold" size={44} style={{ marginTop: 24 }}>
-            Podfria
+            Ombrevoix
           </Text>
           <Text color={C.muted} style={{ lineHeight: 22 }}>
             Bêta privée. Saisis l’adresse du serveur qui tourne sur ton Mac et ton jeton d’accès : ils t’ont été donnés au
