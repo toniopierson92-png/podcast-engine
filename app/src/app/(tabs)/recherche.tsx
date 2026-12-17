@@ -3,6 +3,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { FlatList, Image, Pressable, TextInput, View } from 'react-native';
 
+import { CategoryArt } from '@/components/CategoryArt';
 import { EpisodeRow } from '@/components/EpisodeCard';
 import { Close, Search } from '@/components/icons';
 import { Empty, ErrorLine, PrimaryButton, Screen, SectionLabel, Text, Title } from '@/components/ui';
@@ -115,8 +116,8 @@ export default function SearchScreen() {
           renderItem={({ item }) => {
             if (item.id === '__vide') return <View style={{ flex: 1 }} />;
             const name = item.label ?? item.name ?? item.id;
-            // Nom abrégé, à la même grande taille sur toutes les cartes, coupé en bas (et à droite pour les
-            // noms longs) : il déborde volontairement de la carte, comme le mot-clé des pochettes.
+            // Nom abrégé, à la même grande taille sur toutes les cartes, posé entier en bas de la carte ; les
+            // noms longs dépassent à droite, coupés comme le mot-clé des pochettes.
             const big = item.short ?? name;
             const size = CATEGORY_FONT_SIZE;
             const img = CATEGORY_IMAGES[item.id];
@@ -150,7 +151,11 @@ export default function SearchScreen() {
                       opacity: 0.55,
                     }}
                   />
-                ) : null}
+                ) : (
+                  <View style={{ position: 'absolute', right: 8, top: 8, width: '62%', aspectRatio: 1, opacity: 0.55 }}>
+                    <CategoryArt id={item.id} color={categoryColor(item.id)} />
+                  </View>
+                )}
                 <Text size={12} weight="medium" color={C.muted} style={{ position: 'absolute', left: 14, top: 12 }}>
                   {item.episodes} épisode{item.episodes > 1 ? 's' : ''}
                 </Text>
@@ -162,8 +167,8 @@ export default function SearchScreen() {
                     position: 'absolute',
                     left: 10,
                     width: 4000,
-                    bottom: -Math.round(size * 0.34),
-                    lineHeight: size,
+                    bottom: 6,
+                    lineHeight: size * 1.1,
                     letterSpacing: -0.05 * size,
                   }}>
                   {big}
