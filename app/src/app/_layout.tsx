@@ -12,6 +12,7 @@ import { CatalogProvider } from '@/lib/catalog';
 import { FeedbackProvider } from '@/lib/feedback';
 import { PlayerProvider } from '@/lib/player';
 import { C } from '@/lib/theme';
+import { ToastProvider } from '@/lib/toast';
 
 SplashScreen.preventAutoHideAsync();
 
@@ -41,6 +42,7 @@ export default function RootLayout() {
         <ApiProvider>
           <CatalogProvider>
             <PlayerProvider>
+              <ToastProvider>
               <FeedbackProvider>
                 <View style={{ flex: 1, backgroundColor: C.bg }}>
                   <StatusBar style="light" />
@@ -57,6 +59,7 @@ export default function RootLayout() {
                   <FeedbackButton />
                 </View>
               </FeedbackProvider>
+              </ToastProvider>
             </PlayerProvider>
           </CatalogProvider>
         </ApiProvider>

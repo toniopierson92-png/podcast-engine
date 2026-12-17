@@ -1,7 +1,7 @@
 // Bibliothèque : statistiques, créations (avec les épisodes en préparation), enregistrés et playlists.
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, TextInput, View } from 'react-native';
+import { FlatList, RefreshControl, TextInput, View } from 'react-native';
 
 import { Cover } from '@/components/Cover';
 import { EpisodeRow } from '@/components/EpisodeCard';
@@ -11,23 +11,26 @@ import { Chip, Empty, ErrorLine, Screen, Text, Title } from '@/components/ui';
 import { useApi, useQuery, type Card, type Job, type Me, type Playlist } from '@/lib/api';
 import { useScreenName } from '@/lib/feedback';
 import { C, F } from '@/lib/theme';
+import { Pressy } from '@/components/Pressy';
+import { Appear } from '@/components/Appear';
+import { RowSkeleton } from '@/components/Skeleton';
 
 function Stat({ value, label, onPress }: { value: string; label: string; onPress?: () => void }) {
   return (
-    <Pressable onPress={onPress} disabled={!onPress} style={{ flex: 1, borderRadius: 20, backgroundColor: C.card, borderWidth: 1, borderColor: C.border, padding: 14, gap: 2 }}>
+    <Pressy onPress={onPress} disabled={!onPress} style={{ flex: 1, borderRadius: 20, backgroundColor: C.card, borderWidth: 1, borderColor: C.border, padding: 14, gap: 2 }}>
       <Text weight="bold" size={26}>
         {value}
       </Text>
       <Text size={12} color={C.muted}>
         {label}
       </Text>
-    </Pressable>
+    </Pressy>
   );
 }
 
 function PlaylistRow({ p }: { p: Playlist }) {
   return (
-    <Pressable
+    <Pressy
       onPress={() => router.push(`/playlist/${p.id}`)}
       accessibilityRole="button"
       style={({ pressed }) => ({ flexDirection: 'row', gap: 14, alignItems: 'center', opacity: pressed ? 0.75 : 1 })}>
@@ -40,7 +43,7 @@ function PlaylistRow({ p }: { p: Playlist }) {
           {p.count} épisode{p.count > 1 ? 's' : ''}
         </Text>
       </View>
-    </Pressable>
+    </Pressy>
   );
 }
 
@@ -131,7 +134,7 @@ export default function LibraryScreen() {
                 }}
               />
             ) : tab === 'playlists' ? (
-              <Pressable
+              <Pressy
                 onPress={() => setNewName('')}
                 accessibilityRole="button"
                 style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 14, opacity: pressed ? 0.75 : 1 })}>
@@ -141,7 +144,7 @@ export default function LibraryScreen() {
                 <Text weight="semibold" size={16}>
                   Nouvelle playlist
                 </Text>
-              </Pressable>
+              </Pressy>
             ) : (
               <Text size={12} color={C.muted}>
                 Astuce : appuie longtemps sur un épisode pour le ranger dans une playlist.
@@ -150,7 +153,7 @@ export default function LibraryScreen() {
             {lists.error ? <ErrorLine message={lists.error} onRetry={lists.reload} /> : null}
             {lib.error ? <ErrorLine message={lib.error} onRetry={lib.reload} /> : null}
             {(lib.data?.pending ?? []).map((j) => (
-              <Pressable
+              <Pressy
                 key={j.id}
                 onPress={() => router.push(`/generation/${j.id}`)}
                 accessibilityRole="button"
@@ -164,19 +167,27 @@ export default function LibraryScreen() {
                 <Text weight="semibold" size={15} numberOfLines={2}>
                   {String(j.request.subject ?? '')}
                 </Text>
-              </Pressable>
+              </Pressy>
             ))}
           </View>
         }
-        renderItem={({ item }) =>
-          tab === 'playlists' ? (
-            <PlaylistRow p={item as Playlist} />
-          ) : (
-            <EpisodeRow e={item as Card} onLongPress={() => setAdding(item as Card)} />
-          )
-        }
+        renderItem={({ item, index }) => (
+          <Appear index={index}>
+            {tab === 'playlists' ? (
+              <PlaylistRow p={item as Playlist} />
+            ) : (
+              <EpisodeRow e={item as Card} onLongPress={() => setAdding(item as Card)} />
+            )}
+          </Appear>
+        )}
         ListEmptyComponent={
-          tab === 'playlists' ? (
+          (tab === 'playlists' ? lists.loading && !lists.data : lib.loading && !lib.data) ? (
+            <View style={{ gap: 16 }}>
+              <RowSkeleton />
+              <RowSkeleton />
+              <RowSkeleton />
+            </View>
+          ) : tab === 'playlists' ? (
             !lists.loading ? (
               <Empty title="Aucune playlist" text="Range tes épisodes par thème : appuie longtemps sur un épisode, ou sur « + Playlist » dans le lecteur." />
             ) : undefined

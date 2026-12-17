@@ -11,6 +11,7 @@ import { ApiError, useApi, useQuery, type Card, type Me } from '@/lib/api';
 import { useCatalog } from '@/lib/catalog';
 import { useScreenName } from '@/lib/feedback';
 import { C, F, categoryColor } from '@/lib/theme';
+import { feel } from '@/lib/haptics';
 
 const DURATIONS: [number, string, string][] = [
   [3, '3', 'min'],
@@ -158,6 +159,7 @@ export default function CreateScreen() {
       const job = await call<{ id: string }>('/v1/episodes', { method: 'POST', body });
       setSimilarOpen(null);
       me.reload();
+      feel('success');
       router.push(`/generation/${job.id}`);
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.body?.similar) {

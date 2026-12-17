@@ -2,7 +2,6 @@
 import type { ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Pressable,
   Text as RNText,
   View,
   type PressableProps,
@@ -14,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { C, F } from '@/lib/theme';
+import { Pressy } from './Pressy';
 
 type Weight = 'regular' | 'medium' | 'semibold' | 'bold';
 
@@ -64,7 +64,7 @@ export function Chip({
   disabled?: boolean;
 }) {
   return (
-    <Pressable
+    <Pressy
       accessibilityRole="button"
       accessibilityState={{ selected: !!on, disabled: !!disabled }}
       onPress={onPress}
@@ -91,7 +91,7 @@ export function Chip({
           {sub}
         </Text>
       ) : null}
-    </Pressable>
+    </Pressy>
   );
 }
 
@@ -111,7 +111,7 @@ export function PrimaryButton({
   style?: StyleProp<ViewStyle>;
 }) {
   return (
-    <Pressable
+    <Pressy
       accessibilityRole="button"
       onPress={onPress}
       disabled={disabled || loading}
@@ -131,7 +131,7 @@ export function PrimaryButton({
       ]}>
       {loading ? <ActivityIndicator color={C.bg} /> : <Text weight="semibold" size={17} color={C.bg}>{label}</Text>}
       {right && !loading ? right : null}
-    </Pressable>
+    </Pressy>
   );
 }
 
@@ -145,7 +145,7 @@ export function IconButton({
   ...rest
 }: PressableProps & { label: string; children: ReactNode; filled?: boolean; size?: number; style?: StyleProp<ViewStyle> }) {
   return (
-    <Pressable
+    <Pressy
       {...rest}
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -166,7 +166,7 @@ export function IconButton({
         style,
       ]}>
       {children}
-    </Pressable>
+    </Pressy>
   );
 }
 
@@ -198,9 +198,9 @@ export function ErrorLine({ message, onRetry }: { message: string; onRetry?: () 
     <View style={{ padding: 16, borderRadius: 16, backgroundColor: '#2A1212', gap: 8, marginVertical: 8 }}>
       <Text color="#FFB4B4">{message}</Text>
       {onRetry ? (
-        <Pressable onPress={onRetry} accessibilityRole="button">
+        <Pressy onPress={onRetry} accessibilityRole="button">
           <Text weight="semibold">Réessayer</Text>
-        </Pressable>
+        </Pressy>
       ) : null}
     </View>
   );

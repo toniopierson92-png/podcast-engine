@@ -4,6 +4,7 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, TextInput, View } fro
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useApi } from '@/lib/api';
+import { feel } from '@/lib/haptics';
 import { useFeedbackScreen } from '@/lib/feedback';
 import { usePlayer } from '@/lib/player';
 import { C, F, formatDuration } from '@/lib/theme';
@@ -40,6 +41,7 @@ export function FeedbackButton() {
         },
       });
       setText('');
+      feel('success');
       setDone('Remarque enregistrée, merci !');
       setTimeout(() => {
         setDone(null);

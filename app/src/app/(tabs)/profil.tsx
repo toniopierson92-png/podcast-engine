@@ -3,7 +3,7 @@
 import { router, useFocusEffect } from 'expo-router';
 import Constants from 'expo-constants';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { Alert, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, ScrollView, TextInput, View } from 'react-native';
 
 import { Chip, ErrorLine, Screen, SectionLabel, Text, Title } from '@/components/ui';
 import { ChevronDown } from '@/components/icons';
@@ -12,13 +12,14 @@ import { loadPref, savePref } from '@/lib/config';
 import { useScreenName } from '@/lib/feedback';
 import { usePlayer } from '@/lib/player';
 import { C, F } from '@/lib/theme';
+import { Pressy } from '@/components/Pressy';
 
 const RATES = [0.8, 1, 1.2, 1.5, 2];
 
 // Une ligne de réglage : libellé, valeur à droite, chevron si elle ouvre quelque chose.
 function Row({ label, value, onPress, danger, last }: { label: string; value?: ReactNode; onPress?: () => void; danger?: boolean; last?: boolean }) {
   return (
-    <Pressable
+    <Pressy
       onPress={onPress}
       disabled={!onPress}
       accessibilityRole={onPress ? 'button' : undefined}
@@ -47,7 +48,7 @@ function Row({ label, value, onPress, danger, last }: { label: string; value?: R
           <ChevronDown size={16} color={C.muted} />
         </View>
       ) : null}
-    </Pressable>
+    </Pressy>
   );
 }
 

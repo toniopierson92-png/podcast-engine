@@ -4,6 +4,8 @@ import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, TextInput
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useApi, type Playlist } from '@/lib/api';
+import { feel } from '@/lib/haptics';
+import { useToast } from '@/lib/toast';
 import { C, F } from '@/lib/theme';
 
 import { Check, Plus } from './icons';
@@ -12,6 +14,7 @@ import { ErrorLine, Text } from './ui';
 export function PlaylistSheet({ episodeId, title, onClose }: { episodeId: string | null; title?: string; onClose: () => void }) {
   const { call } = useApi();
   const insets = useSafeAreaInsets();
+  const toast = useToast();
   const [lists, setLists] = useState<Playlist[] | null>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -33,6 +36,8 @@ export function PlaylistSheet({ episodeId, title, onClose }: { episodeId: string
   }, [load]);
 
   const toggle = async (p: Playlist) => {
+    feel('select');
+    toast(p.contains ? `Retiré de « ${p.name} »` : `Ajouté à « ${p.name} »`);
     setLists((l) => (l ?? []).map((x) => (x.id === p.id ? { ...x, contains: !p.contains, count: x.count + (p.contains ? -1 : 1) } : x)));
     try {
       await call(`/v1/playlists/${p.id}/episodes/${episodeId}`, { method: p.contains ? 'DELETE' : 'PUT' });
@@ -49,6 +54,8 @@ export function PlaylistSheet({ episodeId, title, onClose }: { episodeId: string
       const p = await call<Playlist>('/v1/playlists', { method: 'POST', body: { name: n } });
       await call(`/v1/playlists/${p.id}/episodes/${episodeId}`, { method: 'PUT' });
       setName('');
+      feel('success');
+      toast(`Ajouté à « ${p.name} »`);
       load();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));

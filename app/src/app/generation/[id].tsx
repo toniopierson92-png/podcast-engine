@@ -8,6 +8,8 @@ import { ErrorLine, IconButton, PrimaryButton, Screen, Text } from '@/components
 import { useApi, type Job } from '@/lib/api';
 import { useScreenName } from '@/lib/feedback';
 import { C, FORMAT_LABELS } from '@/lib/theme';
+import { feel } from '@/lib/haptics';
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withRepeat, withTiming, ZoomIn } from 'react-native-reanimated';
 
 // Étapes affichées, reconnues dans les messages du moteur.
 const STEPS: [string, string][] = [
@@ -19,6 +21,16 @@ const STEPS: [string, string][] = [
   ['Voix', 'Synthèse vocale'],
   ['Montage et export', 'Montage'],
 ];
+
+// Point de l'étape en cours qui respire.
+function Pulse() {
+  const k = useSharedValue(0.6);
+  useEffect(() => {
+    k.value = withRepeat(withTiming(1, { duration: 700 }), -1, true);
+  }, [k]);
+  const a = useAnimatedStyle(() => ({ transform: [{ scale: k.value }], opacity: k.value }));
+  return <Animated.View style={[{ width: 10, height: 10, borderRadius: 5, backgroundColor: C.text }, a]} />;
+}
 
 function stepIndex(job: Job | null): number {
   if (!job) return -1;
@@ -46,7 +58,10 @@ export default function GenerationScreen() {
       try {
         const j = await call<Job>(`/v1/jobs/${id}`);
         if (!alive) return;
-        setJob(j);
+        setJob((prev) => {
+          if (prev && prev.status !== j.status) feel(j.status === 'done' ? 'success' : ['failed', 'refused'].includes(j.status) ? 'warning' : 'select');
+          return j;
+        });
         setError(null);
         if (j.status === 'queued' || j.status === 'running') timer = setTimeout(tick, 2000);
       } catch (e) {
@@ -66,6 +81,23 @@ export default function GenerationScreen() {
   const done = job?.status === 'done';
   const failed = job && ['failed', 'refused', 'cancelled'].includes(job.status);
   const pct = done ? 100 : Math.max(0, Math.round(((current + 0.5) / STEPS.length) * 100));
+  // Le pourcentage et la barre avancent en douceur au lieu de sauter d'une étape à l'autre.
+  const progress = useSharedValue(0);
+  const [shownPct, setShownPct] = useState(0);
+  useEffect(() => {
+    progress.value = withTiming(pct, { duration: 900, easing: Easing.out(Easing.cubic) });
+    const from = shownPct;
+    const start = Date.now();
+    const t = setInterval(() => {
+      const k = Math.min(1, (Date.now() - start) / 900);
+      setShownPct(Math.round(from + (pct - from) * (1 - Math.pow(1 - k, 3))));
+      if (k >= 1) clearInterval(t);
+    }, 30);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pct]);
+  const barStyle = useAnimatedStyle(() => ({ width: `${progress.value}%` }));
+
   const status = !job
     ? 'Chargement…'
     : done
@@ -99,8 +131,11 @@ export default function GenerationScreen() {
             {d >= 60 ? '1 h' : `${d} min`} · {FORMAT_LABELS[String(req.format)] ?? ''}
           </Text>
           <Text weight="bold" size={96} style={{ lineHeight: 100 }}>
-            {pct}%
+            {shownPct}%
           </Text>
+          <View style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 4, backgroundColor: C.line }}>
+            <Animated.View style={[{ height: 4, backgroundColor: C.text }, barStyle]} />
+          </View>
         </View>
         <View style={{ gap: 4 }}>
           <Text weight="semibold" size={20}>
@@ -127,7 +162,13 @@ export default function GenerationScreen() {
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}>
-                  {isDone ? <Check /> : isActive ? <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: C.text }} /> : null}
+                  {isDone ? (
+                    <Animated.View entering={ZoomIn.springify().damping(12)}>
+                      <Check />
+                    </Animated.View>
+                  ) : isActive ? (
+                    <Pulse />
+                  ) : null}
                 </View>
                 <Text size={15} color={isDone || isActive ? C.text : '#6A6A6A'} style={{ flex: 1 }}>
                   {label}

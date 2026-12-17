@@ -1,7 +1,7 @@
 // Une playlist : ses épisodes (du dernier ajouté au premier), renommer, supprimer, retirer un épisode.
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { Alert, FlatList, Pressable, RefreshControl, TextInput, View } from 'react-native';
+import { Alert, FlatList, RefreshControl, TextInput, View } from 'react-native';
 
 import { EpisodeRow } from '@/components/EpisodeCard';
 import { ChevronDown, Close } from '@/components/icons';
@@ -9,6 +9,7 @@ import { Empty, ErrorLine, IconButton, Screen, Text } from '@/components/ui';
 import { useApi, useQuery, type Card, type Playlist } from '@/lib/api';
 import { useScreenName } from '@/lib/feedback';
 import { C, F } from '@/lib/theme';
+import { Pressy } from '@/components/Pressy';
 
 export default function PlaylistScreen() {
   useScreenName('playlist');
@@ -66,11 +67,11 @@ export default function PlaylistScreen() {
         <IconButton label="Retour" onPress={() => router.back()} style={{ transform: [{ rotate: '90deg' }] }}>
           <ChevronDown />
         </IconButton>
-        <Pressable onPress={destroy} accessibilityRole="button" hitSlop={10}>
+        <Pressy onPress={destroy} accessibilityRole="button" hitSlop={10}>
           <Text size={14} color={C.muted}>
             Supprimer
           </Text>
-        </Pressable>
+        </Pressy>
       </View>
       <FlatList
         data={episodes}
@@ -92,11 +93,11 @@ export default function PlaylistScreen() {
                 style={{ color: C.text, fontFamily: F.bold, fontSize: 34, letterSpacing: -1.4, paddingVertical: 0 }}
               />
             ) : (
-              <Pressable onPress={() => setName(pl.data?.name ?? '')} accessibilityRole="button" accessibilityHint="Renommer">
+              <Pressy onPress={() => setName(pl.data?.name ?? '')} accessibilityRole="button" accessibilityHint="Renommer">
                 <Text weight="bold" size={34} style={{ lineHeight: 38 }}>
                   {pl.data?.name ?? ' '}
                 </Text>
-              </Pressable>
+              </Pressy>
             )}
             <Text size={13} color={C.muted}>
               {episodes.length} épisode{episodes.length > 1 ? 's' : ''} · touche le nom pour le changer
@@ -109,9 +110,9 @@ export default function PlaylistScreen() {
             e={item}
             onLongPress={() => remove(item)}
             right={
-              <Pressable onPress={() => remove(item)} accessibilityRole="button" accessibilityLabel="Retirer de la playlist" hitSlop={10}>
+              <Pressy onPress={() => remove(item)} accessibilityRole="button" accessibilityLabel="Retirer de la playlist" hitSlop={10}>
                 <Close size={16} color={C.muted} />
-              </Pressable>
+              </Pressy>
             }
           />
         )}

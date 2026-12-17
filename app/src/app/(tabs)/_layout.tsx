@@ -1,10 +1,11 @@
 import { Tabs } from 'expo-router';
 import type { BottomTabBarProps } from 'expo-router/tabs';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Home, Library, Plus, Search, User } from '@/components/icons';
 import { MiniPlayer } from '@/components/MiniPlayer';
+import { Pressy } from '@/components/Pressy';
 import { Text } from '@/components/ui';
 import { C } from '@/lib/theme';
 
@@ -31,19 +32,21 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
           };
           if (route.name === 'creer') {
             return (
-              <Pressable key={route.key} onPress={go} accessibilityRole="button" accessibilityLabel="Créer" style={{ flex: 1, alignItems: 'center' }}>
+              <Pressy key={route.key} onPress={go} haptic="press" scaleTo={0.88} accessibilityRole="button" accessibilityLabel="Créer" style={{ flex: 1, alignItems: 'center' }}>
                 <View style={{ width: 52, height: 36, borderRadius: 18, backgroundColor: C.text, alignItems: 'center', justifyContent: 'center' }}>
                   <Plus />
                 </View>
-              </Pressable>
+              </Pressy>
             );
           }
           const color = focused ? C.text : C.muted;
           const Icon = item.Icon!;
           return (
-            <Pressable
+            <Pressy
               key={route.key}
               onPress={go}
+              haptic="select"
+              scaleTo={0.88}
               accessibilityRole="tab"
               accessibilityState={{ selected: focused }}
               style={{ flex: 1, alignItems: 'center', gap: 4 }}>
@@ -51,7 +54,7 @@ function TabBar({ state, navigateToTab }: BottomTabBarProps) {
               <Text size={11} color={color}>
                 {item.label}
               </Text>
-            </Pressable>
+            </Pressy>
           );
         })}
       </View>

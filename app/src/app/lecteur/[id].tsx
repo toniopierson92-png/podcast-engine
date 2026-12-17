@@ -1,6 +1,6 @@
 // Lecteur : pochette ou transcription, barre découpée en chapitres titrés, sources, vitesse.
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Alert, Linking, Modal, Pressable, ScrollView, View } from 'react-native';
 
 import { Cover, coverMeta } from '@/components/Cover';
@@ -12,6 +12,8 @@ import { useCatalog } from '@/lib/catalog';
 import { useScreenName } from '@/lib/feedback';
 import { usePlayer } from '@/lib/player';
 import { C, formatDuration } from '@/lib/theme';
+import Animated, { FadeIn, useAnimatedStyle, withSpring } from 'react-native-reanimated';
+import { feel } from '@/lib/haptics';
 
 const SPEEDS = [1, 1.25, 1.5, 0.75];
 const LEVEL_LABELS: Record<string, string> = { debutant: 'débutant', intermediaire: 'intermédiaire', expert: 'expert' };
@@ -108,7 +110,17 @@ export default function PlayerScreen() {
   const duration = isCurrent ? player.duration : (e?.duration_s ?? 0);
   const position = isCurrent ? player.position : 0;
   const chIdx = isCurrent ? player.chapterIndex : 0;
-  const ch = chapters[chIdx];
+  // Glisser sur la barre : position visée pendant le geste, appliquée au lâcher.
+  const [drag, setDrag] = useState<number | null>(null);
+  const barRef = useRef<ComponentRef<typeof View>>(null);
+  const bar = useRef({ x: 0, w: 1 });
+  const timeAt = (pageX: number) => Math.max(0, Math.min(1, (pageX - bar.current.x) / Math.max(1, bar.current.w))) * duration;
+  const shown = drag ?? position;
+  const dragIdx = drag !== null ? Math.max(0, chapters.findIndex((c) => drag >= c.start_s && drag < c.end_s)) : chIdx;
+  const ch = chapters[dragIdx];
+  const coverStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: withSpring(isCurrent && player.playing ? 1 : 0.92, { damping: 16, stiffness: 140 }) }],
+  }));
   const mine = !!(e && me.data && e.author.id === me.data.id);
   const voices = useMemo(() => e?.characters ?? [], [e]);
 
@@ -139,6 +151,7 @@ export default function PlayerScreen() {
 
       <ScrollView contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24, gap: 18 }}>
         {view === 'cover' ? (
+          <Animated.View key="cover" entering={FadeIn.duration(220)} style={coverStyle}>
           <Cover
             keyword={e?.keyword ?? ''}
             category={e?.category ?? 'autres'}
@@ -147,8 +160,9 @@ export default function PlayerScreen() {
             height={300}
             big={150}
           />
+          </Animated.View>
         ) : (
-          <View style={{ height: 300, borderRadius: 28, backgroundColor: C.card, borderWidth: 1, borderColor: C.border, overflow: 'hidden' }}>
+          <Animated.View key="transcript" entering={FadeIn.duration(220)} style={{ height: 300, borderRadius: 28, backgroundColor: C.card, borderWidth: 1, borderColor: C.border, overflow: 'hidden' }}>
             <ScrollView contentContainerStyle={{ padding: 18, gap: 12 }}>
               {(transcript ?? []).map((l, i) =>
                 l.heading ? (
@@ -168,7 +182,7 @@ export default function PlayerScreen() {
               )}
               {transcript === null ? <Text color={C.muted}>Chargement…</Text> : null}
             </ScrollView>
-          </View>
+          </Animated.View>
         )}
 
         <View style={{ gap: 4 }}>
@@ -204,34 +218,48 @@ export default function PlayerScreen() {
             </Text>
             {chapters.length ? (
               <Text size={13} color={C.muted}>
-                Chapitre {chIdx + 1}/{chapters.length}
+                Chapitre {dragIdx + 1}/{chapters.length}
               </Text>
             ) : null}
           </View>
-          {/* Barre fine découpée en chapitres : toucher un segment va au début du chapitre. */}
-          <View style={{ flexDirection: 'row', gap: 3, height: 22, alignItems: 'center' }}>
+          {/* Barre découpée en chapitres : toucher ou faire glisser le doigt pour se déplacer ; le chapitre
+              visé s'affiche pendant le geste. */}
+          <View
+            ref={barRef}
+            onLayout={() => barRef.current?.measureInWindow((x, _y, w) => (bar.current = { x, w }))}
+            onStartShouldSetResponder={() => isCurrent}
+            onMoveShouldSetResponder={() => isCurrent}
+            onResponderTerminationRequest={() => false}
+            onResponderGrant={(ev) => {
+              barRef.current?.measureInWindow((x, _y, w) => (bar.current = { x, w }));
+              feel('select');
+              setDrag(timeAt(ev.nativeEvent.pageX));
+            }}
+            onResponderMove={(ev) => setDrag(timeAt(ev.nativeEvent.pageX))}
+            onResponderRelease={() => {
+              if (drag !== null) player.seek(drag);
+              setDrag(null);
+            }}
+            accessibilityRole="adjustable"
+            accessibilityLabel="Position de lecture"
+            style={{ flexDirection: 'row', gap: 3, height: 28, alignItems: 'center' }}>
             {(chapters.length ? chapters : [{ start_s: 0, end_s: duration || 1, title: '' }]).map((c, i) => {
               const len = Math.max(1, c.end_s - c.start_s);
-              const fill = Math.min(1, Math.max(0, (position - c.start_s) / len));
+              const fill = Math.min(1, Math.max(0, (shown - c.start_s) / len));
+              const h = drag !== null ? 8 : 4;
               return (
-                <Pressable
-                  key={i}
-                  onPress={() => isCurrent && player.seek(c.start_s + 0.1)}
-                  accessibilityLabel={`Chapitre ${i + 1} : ${c.title}`}
-                  style={{ flex: len, height: 22, justifyContent: 'center' }}>
-                  <View style={{ height: 4, borderRadius: 2, backgroundColor: C.line, overflow: 'hidden' }}>
-                    <View style={{ width: `${fill * 100}%`, height: 4, backgroundColor: C.text }} />
-                  </View>
-                </Pressable>
+                <View key={i} style={{ flex: len, height: h, borderRadius: h / 2, backgroundColor: C.line, overflow: 'hidden' }}>
+                  <View style={{ width: `${fill * 100}%`, height: h, backgroundColor: C.text }} />
+                </View>
               );
             })}
           </View>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <Text size={12} color={C.muted}>
-              {formatDuration(position)}
+              {formatDuration(shown)}
             </Text>
             <Text size={12} color={C.muted}>
-              -{formatDuration(Math.max(0, duration - position))}
+              -{formatDuration(Math.max(0, duration - shown))}
             </Text>
           </View>
         </View>

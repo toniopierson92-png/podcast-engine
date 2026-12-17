@@ -1,7 +1,7 @@
 // Recherche : catégories, puis résultats ; si rien n'existe, on propose de générer le sujet.
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { FlatList, Image, Pressable, TextInput, View, useWindowDimensions } from 'react-native';
+import { FlatList, Image, TextInput, View, useWindowDimensions } from 'react-native';
 
 import { CategoryArt } from '@/components/CategoryArt';
 import { EpisodeRow } from '@/components/EpisodeCard';
@@ -11,6 +11,8 @@ import { useApi, type Card } from '@/lib/api';
 import { useCatalog } from '@/lib/catalog';
 import { useScreenName } from '@/lib/feedback';
 import { C, F, categoryColor } from '@/lib/theme';
+import { Pressy } from '@/components/Pressy';
+import { Appear } from '@/components/Appear';
 
 // Illustrations des catégories (maquette et images choisies par Tony) ; « Autres » garde un dessin.
 const CATEGORY_IMAGES: Record<string, number> = {
@@ -95,7 +97,7 @@ export default function SearchScreen() {
             style={{ flex: 1, color: C.text, fontFamily: F.regular, fontSize: 16 }}
           />
           {q || category ? (
-            <Pressable
+            <Pressy
               onPress={() => {
                 setQ('');
                 setCategory(null);
@@ -103,7 +105,7 @@ export default function SearchScreen() {
               accessibilityLabel="Effacer"
               hitSlop={10}>
               <Close size={18} color={C.muted} />
-            </Pressable>
+            </Pressy>
           ) : null}
         </View>
         {category ? (
@@ -125,7 +127,7 @@ export default function SearchScreen() {
           contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: 24 }}
           columnWrapperStyle={{ gap: 12 }}
           ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
-          renderItem={({ item }) => {
+          renderItem={({ item, index }) => {
             if (item.id === '__vide') return <View style={{ flex: 1 }} />;
             const name = item.label ?? item.name ?? item.id;
             // Même disposition pour toutes les cartes : illustration dans un même cadre carré en haut à droite,
@@ -134,8 +136,11 @@ export default function SearchScreen() {
             const size = nameSize;
             const img = CATEGORY_IMAGES[item.id];
             return (
-              <Pressable
+              <Appear index={index} style={{ flex: 1 }}>
+              <Pressy
                 onPress={() => setCategory(item.id)}
+                haptic="select"
+                scaleTo={0.96}
                 accessibilityRole="button"
                 accessibilityLabel={`${name}, ${item.episodes} épisodes`}
                 style={({ pressed }) => ({
@@ -177,7 +182,8 @@ export default function SearchScreen() {
                   }}>
                   {big}
                 </Text>
-              </Pressable>
+              </Pressy>
+              </Appear>
             );
           }}
         />
@@ -192,7 +198,11 @@ export default function SearchScreen() {
               {results.length ? `${results.length} résultat${results.length > 1 ? 's' : ''}` : 'Aucun résultat'}
             </SectionLabel>
           }
-          renderItem={({ item }) => <EpisodeRow e={item} />}
+          renderItem={({ item, index }) => (
+            <Appear index={index}>
+              <EpisodeRow e={item} />
+            </Appear>
+          )}
           ListEmptyComponent={
             canGenerate ? undefined : <Empty title="Rien trouvé" text="Essaie avec d'autres mots." />
           }
