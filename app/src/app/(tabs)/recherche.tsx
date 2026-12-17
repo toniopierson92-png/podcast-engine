@@ -29,6 +29,7 @@ const CATEGORY_IMAGES: Record<string, number> = {
 };
 
 const CATEGORY_FONT_SIZE = 58;
+const ART_TOP = 30;
 
 export default function SearchScreen() {
   useScreenName('recherche');
@@ -41,6 +42,10 @@ export default function SearchScreen() {
   const [error, setError] = useState<string | null>(null);
   const { width: screenW } = useWindowDimensions();
   const cardW = (screenW - 32 - 12) / 2;
+  const longest = Math.max(1, ...categories.map((c) => (c.short ?? c.label ?? c.name ?? c.id).length));
+  const nameSize = Math.min(CATEGORY_FONT_SIZE, Math.floor((cardW - 24) / (0.55 * longest)));
+  const artSize = Math.round(cardW * 0.56);
+  const artLeft = Math.round((cardW - artSize) / 2);
 
   useEffect(() => {
     if (!q.trim() && !category) {
@@ -124,12 +129,11 @@ export default function SearchScreen() {
           renderItem={({ item }) => {
             if (item.id === '__vide') return <View style={{ flex: 1 }} />;
             const name = item.label ?? item.name ?? item.id;
-            // Nom écrit en entier en bas de la carte, à la même grande taille partout ; seuls les noms trop
-            // longs pour la carte (Géopolitique…) sont réduits juste assez pour tenir.
+            // Même disposition pour toutes les cartes : illustration dans un même cadre carré centré en haut,
+            // nom écrit en entier en bas à gauche, à une taille unique calculée pour que le plus long tienne.
             const big = item.short ?? name;
-            const size = Math.min(CATEGORY_FONT_SIZE, Math.floor((cardW - 22) / (0.52 * big.length)));
+            const size = nameSize;
             const img = CATEGORY_IMAGES[item.id];
-            const wide = item.id === 'finance';
             return (
               <Pressable
                 onPress={() => setCategory(item.id)}
@@ -150,17 +154,10 @@ export default function SearchScreen() {
                     source={img}
                     resizeMode="contain"
                     accessibilityIgnoresInvertColors
-                    style={{
-                      position: 'absolute',
-                      right: wide ? 10 : 8,
-                      top: wide ? 34 : 8,
-                      width: wide ? '84%' : '62%',
-                      height: wide ? '46%' : '62%',
-                      opacity: 0.55,
-                    }}
+                    style={{ position: 'absolute', left: artLeft, top: ART_TOP, width: artSize, height: artSize, opacity: 0.55 }}
                   />
                 ) : (
-                  <View style={{ position: 'absolute', right: 8, top: 8, width: '62%', aspectRatio: 1, opacity: 0.55 }}>
+                  <View style={{ position: 'absolute', left: artLeft, top: ART_TOP, width: artSize, height: artSize, opacity: 0.55 }}>
                     <CategoryArt id={item.id} color={categoryColor(item.id)} />
                   </View>
                 )}
@@ -173,9 +170,9 @@ export default function SearchScreen() {
                   color={categoryColor(item.id)}
                   style={{
                     position: 'absolute',
-                    left: 10,
+                    left: 12,
                     width: 4000,
-                    bottom: 6,
+                    bottom: 12,
                     lineHeight: size * 1.1,
                     letterSpacing: -0.05 * size,
                   }}>

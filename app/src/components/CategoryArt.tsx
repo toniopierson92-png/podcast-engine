@@ -19,7 +19,7 @@ export function CategoryArt({ id, color }: { id: string; color: string }) {
   const draw = ART[id];
   if (!draw) return null;
   return (
-    <Svg width="100%" height="100%" viewBox="0 0 100 100">
+    <Svg width="100%" height="100%" viewBox="-5 -5 110 110">
       <G stroke={INK} strokeWidth={2.2} strokeLinejoin="round" strokeLinecap="round">
         {draw(color, shade(color, 0.7), shade(color, 1.25))}
       </G>
